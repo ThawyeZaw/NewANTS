@@ -10,11 +10,15 @@ import React, {
   useState,
 } from 'react';
 import type {
+  AuthForgotPasswordInput,
   AuthProfileSummaryDto,
+  AuthResetPasswordInput,
+  AuthSendVerificationEmailInput,
   AuthSessionBundle,
   AuthSignInEmailInput,
   AuthSignUpInput,
   AuthUserDto,
+  AuthVerifyEmailInput,
   EcosystemAppId,
   UserRole,
 } from '@ants/shared-types';
@@ -45,6 +49,16 @@ export interface AuthContextValue {
   signInWithEmail: (input: AuthSignInEmailInput) => Promise<AuthApiResult<AuthSessionBundle>>;
   signUpWithEmail: (input: AuthSignUpInput) => Promise<AuthApiResult<AuthSessionBundle>>;
   signOut: () => Promise<AuthApiResult<{ signedOut: true }>>;
+  requestPasswordReset: (
+    input: AuthForgotPasswordInput
+  ) => Promise<AuthApiResult<{ sent: true; message: string }>>;
+  resetPassword: (input: AuthResetPasswordInput) => Promise<AuthApiResult<{ reset: true }>>;
+  sendVerificationEmail: (
+    input?: Partial<AuthSendVerificationEmailInput>
+  ) => Promise<AuthApiResult<{ alreadyVerified: boolean; sent: boolean }>>;
+  verifyEmail: (
+    input: AuthVerifyEmailInput
+  ) => Promise<AuthApiResult<{ verified: true; email: string }>>;
   setSession: (next: AuthSessionBundle | null) => void;
 }
 
@@ -254,6 +268,70 @@ function useAuthController({
     }
   }, [client, applySession]);
 
+  const requestPasswordReset = useCallback(
+    async (input: AuthForgotPasswordInput) => {
+      const result = await client.requestPasswordReset(input);
+      if (!mountedRef.current) return result;
+      if (!result.ok) {
+        setError(result.error);
+      } else {
+        setError(null);
+      }
+      return result;
+    },
+    [client]
+  );
+
+  const resetPassword = useCallback(
+    async (input: AuthResetPasswordInput) => {
+      suppressingLocalEventRef.current = true;
+      try {
+        const result = await client.resetPassword(input);
+        if (!mountedRef.current) return result;
+        if (result.ok) {
+          applySession(null);
+        } else {
+          setError(result.error);
+        }
+        return result;
+      } finally {
+        suppressingLocalEventRef.current = false;
+      }
+    },
+    [client, applySession]
+  );
+
+  const sendVerificationEmail = useCallback(
+    async (input?: Partial<AuthSendVerificationEmailInput>) => {
+      const result = await client.sendVerificationEmail(input);
+      if (!mountedRef.current) return result;
+      if (!result.ok) {
+        setError(result.error);
+      } else {
+        setError(null);
+      }
+      return result;
+    },
+    [client]
+  );
+
+  const verifyEmail = useCallback(
+    async (input: AuthVerifyEmailInput) => {
+      const result = await client.verifyEmail(input);
+      if (!mountedRef.current) return result;
+      if (result.ok) {
+        setError(null);
+        if (sessionStateRef.current) {
+          await refresh();
+        }
+      } else {
+        setError(result.error);
+      }
+      return result;
+    },
+    [client, refresh]
+  );
+
   return useMemo(
     () => ({
       session: sessionState,
@@ -267,9 +345,26 @@ function useAuthController({
       signInWithEmail,
       signUpWithEmail,
       signOut,
+      requestPasswordReset,
+      resetPassword,
+      sendVerificationEmail,
+      verifyEmail,
       setSession: applySession,
     }),
-    [sessionState, status, error, refresh, signInWithEmail, signUpWithEmail, signOut, applySession]
+    [
+      sessionState,
+      status,
+      error,
+      refresh,
+      signInWithEmail,
+      signUpWithEmail,
+      signOut,
+      requestPasswordReset,
+      resetPassword,
+      sendVerificationEmail,
+      verifyEmail,
+      applySession,
+    ]
   );
 }
 

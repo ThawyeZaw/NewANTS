@@ -1,11 +1,19 @@
 import {
   ApiErrorResponseSchema,
+  AuthForgotPasswordInputSchema,
+  AuthResetPasswordInputSchema,
+  AuthSendVerificationEmailInputSchema,
   AuthSessionBundleSchema,
   AuthSignInEmailInputSchema,
   AuthSignUpInputSchema,
+  AuthVerifyEmailInputSchema,
+  type AuthForgotPasswordInput,
+  type AuthResetPasswordInput,
+  type AuthSendVerificationEmailInput,
   type AuthSessionBundle,
   type AuthSignInEmailInput,
   type AuthSignUpInput,
+  type AuthVerifyEmailInput,
 } from '@ants/shared-types';
 import { fetchWithRetry } from './fetch-retry';
 import { resolveApiBaseUrl } from './redirects';
@@ -39,6 +47,16 @@ export interface AntsAuthClient {
   signInWithEmail: (input: AuthSignInEmailInput) => Promise<AuthApiResult<AuthSessionBundle>>;
   signUpWithEmail: (input: AuthSignUpInput) => Promise<AuthApiResult<AuthSessionBundle>>;
   signOut: () => Promise<AuthApiResult<{ signedOut: true }>>;
+  requestPasswordReset: (
+    input: AuthForgotPasswordInput
+  ) => Promise<AuthApiResult<{ sent: true; message: string }>>;
+  resetPassword: (input: AuthResetPasswordInput) => Promise<AuthApiResult<{ reset: true }>>;
+  sendVerificationEmail: (
+    input?: Partial<AuthSendVerificationEmailInput>
+  ) => Promise<AuthApiResult<{ alreadyVerified: boolean; sent: boolean }>>;
+  verifyEmail: (
+    input: AuthVerifyEmailInput
+  ) => Promise<AuthApiResult<{ verified: true; email: string }>>;
 }
 
 function broadcastAuthSessionEvent(session: AuthSessionBundle | null): void {
@@ -257,6 +275,140 @@ export function createAuthClient(config: AuthClientConfig = {}): AntsAuthClient 
 
       broadcastAuthSessionEvent(null);
       return { ok: true, data: { signedOut: true as const } };
+    },
+
+    async requestPasswordReset(input) {
+      const validated = AuthForgotPasswordInputSchema.safeParse(input);
+      if (!validated.success) {
+        return {
+          ok: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: validated.error.issues[0]?.message ?? 'Enter a valid email address.',
+            status: 400,
+            details: validated.error.flatten(),
+          },
+        };
+      }
+
+      const res = await requestJson('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(validated.data),
+      });
+
+      if (!res.ok) {
+        return res;
+      }
+
+      const envelope = res.json as { data?: { sent?: boolean; message?: string } } | null;
+      return {
+        ok: true,
+        data: {
+          sent: true as const,
+          message:
+            envelope?.data?.message ??
+            'If an account matches that email, a password reset link has been sent.',
+        },
+      };
+    },
+
+    async resetPassword(input) {
+      const validated = AuthResetPasswordInputSchema.safeParse(input);
+      if (!validated.success) {
+        return {
+          ok: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: validated.error.issues[0]?.message ?? 'Invalid password reset request.',
+            status: 400,
+            details: validated.error.flatten(),
+          },
+        };
+      }
+
+      const res = await requestJson('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(validated.data),
+      });
+
+      if (!res.ok) {
+        return res;
+      }
+
+      broadcastAuthSessionEvent(null);
+      return { ok: true, data: { reset: true as const } };
+    },
+
+    async sendVerificationEmail(input) {
+      const validated = AuthSendVerificationEmailInputSchema.safeParse(input ?? {});
+      if (!validated.success) {
+        return {
+          ok: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: validated.error.issues[0]?.message ?? 'Invalid verification request.',
+            status: 400,
+            details: validated.error.flatten(),
+          },
+        };
+      }
+
+      const res = await requestJson('/api/auth/send-verification-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(validated.data),
+      });
+
+      if (!res.ok) {
+        return res;
+      }
+
+      const envelope = res.json as {
+        data?: { alreadyVerified?: boolean; sent?: boolean };
+      } | null;
+      return {
+        ok: true,
+        data: {
+          alreadyVerified: Boolean(envelope?.data?.alreadyVerified),
+          sent: Boolean(envelope?.data?.sent),
+        },
+      };
+    },
+
+    async verifyEmail(input) {
+      const validated = AuthVerifyEmailInputSchema.safeParse(input);
+      if (!validated.success) {
+        return {
+          ok: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: validated.error.issues[0]?.message ?? 'Verification token is missing or invalid.',
+            status: 400,
+            details: validated.error.flatten(),
+          },
+        };
+      }
+
+      const res = await requestJson('/api/auth/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(validated.data),
+      });
+
+      if (!res.ok) {
+        return res;
+      }
+
+      const envelope = res.json as { data?: { verified?: boolean; email?: string } } | null;
+      return {
+        ok: true,
+        data: {
+          verified: true as const,
+          email: envelope?.data?.email ?? '',
+        },
+      };
     },
   };
 }

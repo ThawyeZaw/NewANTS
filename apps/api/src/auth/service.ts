@@ -13,6 +13,7 @@ import {
   tutorProfiles,
   user,
   userStreaks,
+  verification,
 } from '@ants/db';
 import {
   parseRolesJson,
@@ -725,4 +726,91 @@ export async function signOutByToken(d1: D1Database, rawToken: string | null): P
   if (!rawToken) return;
   const db = createDb(d1);
   await db.delete(session).where(eq(session.token, rawToken));
+}
+
+/**
+ * Looks up minimal user identity by normalized email for password-reset dispatch.
+ */
+export async function findUserBasicByEmail(
+  d1: D1Database,
+  email: string
+): Promise<{ id: string; name: string; email: string } | null> {
+  const db = createDb(d1);
+  const rows = await db
+    .select({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+    })
+    .from(user)
+    .where(eq(user.email, email.trim().toLowerCase()))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/**
+ * Marks a user's email address as verified in D1.
+ */
+export async function markUserEmailVerified(d1: D1Database, userId: string): Promise<void> {
+  const db = createDb(d1);
+  await db
+    .update(user)
+    .set({
+      emailVerified: true,
+      updatedAt: new Date(),
+    })
+    .where(eq(user.id, userId));
+}
+
+/**
+ * Updates (or creates for OAuth-only accounts) the user's credential password,
+ * marks email as verified, revokes all active D1 sessions, and clears reset tokens.
+ */
+export async function resetUserPassword(
+  d1: D1Database,
+  options: { userId: string; newPassword: string }
+): Promise<void> {
+  const db = createDb(d1);
+  const nowDate = new Date();
+  const passwordHash = await hashPassword(options.newPassword);
+
+  const existingCreds = await db
+    .select({ id: account.id })
+    .from(account)
+    .where(and(eq(account.userId, options.userId), eq(account.providerId, 'credential')))
+    .limit(1);
+
+  const credAccount = existingCreds[0];
+  const accountMutation = credAccount
+    ? db
+        .update(account)
+        .set({
+          password: passwordHash,
+          updatedAt: nowDate,
+        })
+        .where(eq(account.id, credAccount.id))
+    : db.insert(account).values({
+        id: generateEntityId('acc'),
+        accountId: options.userId,
+        providerId: 'credential',
+        userId: options.userId,
+        password: passwordHash,
+        createdAt: nowDate,
+        updatedAt: nowDate,
+      });
+
+  await db.batch([
+    accountMutation,
+    db
+      .update(user)
+      .set({
+        emailVerified: true,
+        updatedAt: nowDate,
+      })
+      .where(eq(user.id, options.userId)),
+    db.delete(session).where(eq(session.userId, options.userId)),
+    db
+      .delete(verification)
+      .where(eq(verification.identifier, `pwd_reset:${options.userId}`)),
+  ]);
 }

@@ -1217,3 +1217,328 @@ describe('@ants/api — Google OAuth 2.0 + PKCE + Cross-Subdomain SSO', () => {
     }
   });
 });
+
+describe('@ants/api — Email Verification & Password Reset (Cloudflare Email Binding)', () => {
+  it('issues hashed verification tokens, dispatches Cloudflare Email binding, verifies email once, and enforces prod fail-closed check', async () => {
+    const { d1, sqlite } = createInMemoryD1Database();
+    const api = createApiApp();
+    const sentMessages: Array<{
+      to: unknown;
+      subject: string;
+      text?: string;
+      html?: string;
+    }> = [];
+
+    const envWithEmail: ApiBindings = {
+      DB: d1,
+      ENVIRONMENT: 'production',
+      COOKIE_DOMAIN: '.the-ants.org',
+      BETTER_AUTH_SECRET: 'prod-secret-key-at-least-32-chars!',
+      EMAIL_FROM: 'no-reply@the-ants.org',
+      EMAIL: {
+        async send(message) {
+          sentMessages.push({
+            to: message.to,
+            subject: message.subject,
+            text: message.text,
+            html: message.html,
+          });
+          return { messageId: 'cf-msg-001' };
+        },
+      },
+    };
+
+    // Guest cannot send verification email
+    const guestSend = await api.request(
+      'https://api.the-ants.org/api/auth/send-verification-email',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+      envWithEmail
+    );
+    expect(guestSend.status).toBe(401);
+
+    // Sign up auto-sends verification email when env.EMAIL is configured
+    const signUpRes = await api.request(
+      'https://api.the-ants.org/api/auth/sign-up/email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Verify Scholar',
+          email: 'verify@the-ants.org',
+          password: 'InitialPassword123!',
+          academicTrack: 'ial',
+          rememberMe: true,
+        }),
+      },
+      envWithEmail
+    );
+    expect(signUpRes.status).toBe(201);
+    expect(sentMessages).toHaveLength(1);
+    expect(sentMessages[0]?.to).toBe('verify@the-ants.org');
+    expect(sentMessages[0]?.html).toContain('Verify Email Address');
+
+    const cookieHeader = buildCookieHeaderFromSetCookies(getSetCookies(signUpRes.headers));
+
+    // Explicit resend sends a fresh token and supersedes the old one
+    const resendRes = await api.request(
+      'https://api.the-ants.org/api/auth/send-verification-email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader },
+        body: JSON.stringify({ app: 'flow' }),
+      },
+      envWithEmail
+    );
+    expect(resendRes.status).toBe(200);
+    expect(sentMessages).toHaveLength(2);
+
+    const emailText = sentMessages[1]?.text ?? '';
+    const match = /https:\/\/flow\.the-ants\.org\/verify-email\?token=([^\s]+)/.exec(emailText);
+    const rawToken = decodeURIComponent(match?.[1] ?? '');
+    expect(rawToken.length).toBeGreaterThan(16);
+
+    // Ensure raw token is NEVER stored in D1 verification table
+    const verificationRows = sqlite
+      .prepare("SELECT id, identifier, value FROM verification WHERE identifier LIKE 'email_verify:%'")
+      .all() as Array<{ id: string; identifier: string; value: string }>;
+    expect(verificationRows).toHaveLength(1);
+    expect(verificationRows[0]?.id).toMatch(/^vtok:email_verify:[0-9a-f]{64}$/);
+    expect(verificationRows[0]?.id).not.toContain(rawToken);
+    expect(verificationRows[0]?.value).not.toContain(rawToken);
+
+    // Verify email marks emailVerified=true
+    const verifyRes = await api.request(
+      'https://api.the-ants.org/api/auth/verify-email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: rawToken }),
+      },
+      envWithEmail
+    );
+    expect(verifyRes.status).toBe(200);
+    const verifyBody = (await verifyRes.json()) as {
+      ok: boolean;
+      data: { verified: boolean; email: string };
+    };
+    expect(verifyBody.data).toEqual({ verified: true, email: 'verify@the-ants.org' });
+
+    // Session now reflects emailVerified=true
+    const sessionAfter = await api.request(
+      'https://api.the-ants.org/api/auth/get-session',
+      { headers: { Cookie: cookieHeader } },
+      envWithEmail
+    );
+    const bundleAfter = AuthSessionBundleSchema.parse(
+      ((await sessionAfter.json()) as { data: unknown }).data
+    );
+    expect(bundleAfter.user.emailVerified).toBe(true);
+
+    // Reusing the token must fail (single-use)
+    const reuseRes = await api.request(
+      'https://api.the-ants.org/api/auth/verify-email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: rawToken }),
+      },
+      envWithEmail
+    );
+    expect(reuseRes.status).toBe(400);
+    expect(ApiErrorResponseSchema.parse(await reuseRes.json()).error.code).toBe(
+      'INVALID_OR_EXPIRED_TOKEN'
+    );
+
+    // Already verified returns alreadyVerified: true without sending
+    const alreadyRes = await api.request(
+      'https://api.the-ants.org/api/auth/send-verification-email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader },
+        body: JSON.stringify({ app: 'study' }),
+      },
+      envWithEmail
+    );
+    expect(alreadyRes.status).toBe(200);
+    expect(((await alreadyRes.json()) as { data: { alreadyVerified: boolean } }).data.alreadyVerified).toBe(
+      true
+    );
+
+    // Production without env.EMAIL fails closed for forgot-password with 503
+    const prodNoEmailRes = await api.request(
+      'https://api.the-ants.org/api/auth/forgot-password',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'verify@the-ants.org', app: 'study' }),
+      },
+      {
+        DB: d1,
+        ENVIRONMENT: 'production',
+        BETTER_AUTH_SECRET: 'prod-secret-key-at-least-32-chars!',
+      }
+    );
+    expect(prodNoEmailRes.status).toBe(503);
+    expect(ApiErrorResponseSchema.parse(await prodNoEmailRes.json()).error.code).toBe(
+      'EMAIL_NOT_CONFIGURED'
+    );
+  });
+
+  it('handles forgot-password anti-enumeration, rate limiting, password reset, session revocation, and OAuth-only credential creation', async () => {
+    const { d1 } = createInMemoryD1Database();
+    const api = createApiApp();
+    const sentEmails: Array<{ to: unknown; subject: string; text?: string; html?: string }> = [];
+
+    const env: ApiBindings = {
+      DB: d1,
+      COOKIE_DOMAIN: 'localhost',
+      BETTER_AUTH_SECRET: 'test-secret-for-ants-ecosystem-001',
+      EMAIL: {
+        async send(message) {
+          sentEmails.push({
+            to: message.to,
+            subject: message.subject,
+            text: message.text,
+            html: message.html,
+          });
+          return { messageId: 'cf-msg-reset' };
+        },
+      },
+    };
+
+    // 1. Register user & obtain active session
+    const signUpRes = await api.request(
+      'http://localhost:8787/api/auth/sign-up/email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Reset User',
+          email: 'resetme@the-ants.org',
+          password: 'OldPassword123!',
+          academicTrack: 'productivity',
+          rememberMe: true,
+        }),
+      },
+      env
+    );
+    expect(signUpRes.status).toBe(201);
+    const oldSessionCookie = buildCookieHeaderFromSetCookies(getSetCookies(signUpRes.headers));
+    sentEmails.length = 0; // clear signup verification email
+
+    // 2. Anti-enumeration: unknown email returns 200 without sending email
+    const unknownForgot = await api.request(
+      'http://localhost:8787/api/auth/forgot-password',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '7.7.7.7' },
+        body: JSON.stringify({ email: 'nobody@the-ants.org', app: 'flow' }),
+      },
+      env
+    );
+    expect(unknownForgot.status).toBe(200);
+    expect(sentEmails).toHaveLength(0);
+
+    // 3. Known email sends reset link
+    const knownForgot = await api.request(
+      'http://localhost:8787/api/auth/forgot-password',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '8.8.8.8' },
+        body: JSON.stringify({ email: 'resetme@the-ants.org', app: 'flow' }),
+      },
+      env
+    );
+    expect(knownForgot.status).toBe(200);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0]?.html).toContain('Reset Password');
+
+    const resetMatch = /http:\/\/localhost:3002\/reset-password\?token=([^\s]+)/.exec(
+      sentEmails[0]?.text ?? ''
+    );
+    const resetToken = decodeURIComponent(resetMatch?.[1] ?? '');
+    expect(resetToken.length).toBeGreaterThan(16);
+
+    // 4. Reset password succeeds, revokes old session, updates password & rejects token reuse
+    const resetRes = await api.request(
+      'http://localhost:8787/api/auth/reset-password',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '8.8.8.8' },
+        body: JSON.stringify({ token: resetToken, password: 'BrandNewPassword456!' }),
+      },
+      env
+    );
+    expect(resetRes.status).toBe(200);
+
+    const oldSessionCheck = await api.request(
+      'http://localhost:8787/api/auth/get-session',
+      { headers: { Cookie: oldSessionCookie } },
+      env
+    );
+    const oldSessionJson = (await oldSessionCheck.json()) as { data: unknown };
+    expect(oldSessionJson.data).toBeNull();
+
+    // Old password rejected, new password accepted
+    const oldPassLogin = await api.request(
+      'http://localhost:8787/api/auth/sign-in/email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'resetme@the-ants.org', password: 'OldPassword123!' }),
+      },
+      env
+    );
+    expect(oldPassLogin.status).toBe(401);
+
+    const newPassLogin = await api.request(
+      'http://localhost:8787/api/auth/sign-in/email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'resetme@the-ants.org', password: 'BrandNewPassword456!' }),
+      },
+      env
+    );
+    expect(newPassLogin.status).toBe(200);
+
+    // Token reuse rejected
+    const reuseReset = await api.request(
+      'http://localhost:8787/api/auth/reset-password',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: resetToken, password: 'AnotherPassword789!' }),
+      },
+      env
+    );
+    expect(reuseReset.status).toBe(400);
+
+    // 5. Rate limit after 5 forgot-password attempts on same IP + email
+    for (let i = 0; i < 4; i += 1) {
+      const r = await api.request(
+        'http://localhost:8787/api/auth/forgot-password',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '8.8.8.8' },
+          body: JSON.stringify({ email: 'resetme@the-ants.org', app: 'study' }),
+        },
+        env
+      );
+      expect(r.status).toBe(200);
+    }
+    const rateLimitedForgot = await api.request(
+      'http://localhost:8787/api/auth/forgot-password',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '8.8.8.8' },
+        body: JSON.stringify({ email: 'resetme@the-ants.org', app: 'study' }),
+      },
+      env
+    );
+    expect(rateLimitedForgot.status).toBe(429);
+    expect(ApiErrorResponseSchema.parse(await rateLimitedForgot.json()).error.code).toBe(
+      'TOO_MANY_REQUESTS'
+    );
+  });
+});

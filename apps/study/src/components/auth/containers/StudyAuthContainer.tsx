@@ -28,7 +28,8 @@ export function StudyAuthContainer({
   initialRedirectTo,
 }: StudyAuthContainerProps) {
   const router = useRouter();
-  const { status, user, profile, signInWithEmail, signUpWithEmail, signOut } = useSession();
+  const { status, user, profile, signInWithEmail, signUpWithEmail, signOut, requestPasswordReset } =
+    useSession();
 
   const [mode, setMode] = useState<AuthFormMode>(initialMode);
   const [rawRedirect, setRawRedirect] = useState<string | null>(initialRedirectTo ?? null);
@@ -147,6 +148,19 @@ export function StudyAuthContainer({
     window.location.assign(startUrl);
   };
 
+  const handleRequestPasswordReset = async (emailAddress: string) => {
+    setError(null);
+    setFieldErrors({});
+    const res = await requestPasswordReset({
+      email: emailAddress,
+      app: 'study',
+    });
+    if (!res.ok) {
+      setError(res.error.message);
+      throw new Error(res.error.message);
+    }
+  };
+
   const activeMockUser: MockUserProfile | null =
     status === 'authenticated' && user
       ? {
@@ -174,10 +188,11 @@ export function StudyAuthContainer({
       existingUsernames={[]}
       showDemoPersonas={false}
       showSocialAuth={true}
-      showPasswordReset={false}
+      showPasswordReset={true}
       useLocalUrls={useLocalUrls}
       onSubmit={(payload) => void handleSubmit(payload)}
       onSocialAuth={handleSocialAuth}
+      onRequestPasswordReset={handleRequestPasswordReset}
       onContinueAuthenticated={() => navigateTarget(redirectTo)}
       onSignOut={() => void signOut()}
       onNavigate={navigateTarget}

@@ -899,6 +899,28 @@ export const AuthProvidersStatusDtoSchema = z.object({
 });
 export type AuthProvidersStatusDto = z.infer<typeof AuthProvidersStatusDtoSchema>;
 
+export const AuthForgotPasswordInputSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address.'),
+  app: z.enum(['flow', 'study']).default('study'),
+});
+export type AuthForgotPasswordInput = z.infer<typeof AuthForgotPasswordInputSchema>;
+
+export const AuthResetPasswordInputSchema = z.object({
+  token: z.string().trim().min(16, 'Reset token is missing or invalid.').max(256),
+  password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+});
+export type AuthResetPasswordInput = z.infer<typeof AuthResetPasswordInputSchema>;
+
+export const AuthSendVerificationEmailInputSchema = z.object({
+  app: z.enum(['flow', 'study']).default('study'),
+});
+export type AuthSendVerificationEmailInput = z.infer<typeof AuthSendVerificationEmailInputSchema>;
+
+export const AuthVerifyEmailInputSchema = z.object({
+  token: z.string().trim().min(16, 'Verification token is missing or invalid.').max(256),
+});
+export type AuthVerifyEmailInput = z.infer<typeof AuthVerifyEmailInputSchema>;
+
 // ============================================================================
 // Private R2 Object Storage Proxy Contracts (`@ants/api` /api/storage/*)
 // ============================================================================
