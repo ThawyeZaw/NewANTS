@@ -162,7 +162,7 @@ export function AuthStudioView({
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
-                {isFlow ? 'Guest Pomodoro (/pomodoro)' : 'Guest Calculator (/calculator)'}
+                {isFlow ? 'Pomodoro Timer' : 'Grade Calculator'}
               </span>
             </a>
             <ThemeToggle />
@@ -202,7 +202,7 @@ export function AuthStudioView({
                   </Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-foreground-muted">
-                  You already have an active `.the-ants.org` session. Continue straight to{' '}
+                  You&apos;re already signed in. Continue to{' '}
                   <span className="font-mono text-foreground">{targetRedirect}</span> or
                   switch accounts below.
                 </p>
@@ -228,7 +228,7 @@ export function AuthStudioView({
                   onClick={onSignOut}
                   data-testid="auth-studio-signout-btn"
                 >
-                  Sign Out (Guest Mode)
+                  Sign Out
                 </Button>
               )}
             </div>
@@ -244,11 +244,6 @@ export function AuthStudioView({
                   ? 'Sync schedules, tasks & study in one place.'
                   : 'Track topics, past papers & exam countdowns.'}
               </h1>
-              {redirectTo && (
-                <span className="font-mono text-xs text-on-primary-tint">
-                  Returns to {redirectTo}
-                </span>
-              )}
             </div>
 
             <AuthShowcaseVideoView

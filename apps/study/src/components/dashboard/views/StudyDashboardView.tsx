@@ -9,7 +9,6 @@ import {
   CalendarClock,
   Check,
   ExternalLink,
-  Flame,
   Pin,
   RefreshCw,
 } from 'lucide-react';
@@ -154,8 +153,6 @@ export function StudyDashboardView({
   }, [disableLocalStorage, hydrated, state]);
 
   const activeBoard = controlledBoard ?? state.activeBoard;
-  const activeBoardMeta =
-    boardTabs.find((tab) => tab.id === activeBoard) ?? boardTabs[0];
 
   const boardTabsRef = useRef<HTMLDivElement | null>(null);
   const {
@@ -277,10 +274,6 @@ export function StudyDashboardView({
             >
               Academic Workspace
             </h1>
-            <p className="mt-1.5 max-w-xl text-sm text-foreground-muted">
-              Track syllabus mastery, logged past papers, and exam deadlines for{' '}
-              <span className="font-semibold text-foreground">{activeBoardMeta?.label}</span>.
-            </p>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:flex-nowrap">
@@ -338,8 +331,16 @@ export function StudyDashboardView({
         {/* Restrained Single-Row Academic Telemetry Strip */}
         <div className="flex flex-col gap-3 border-y border-border py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-6">
           <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2">
-            <div className="flex items-center gap-2">
-              <Flame className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+            <div className="flex items-center gap-2.5">
+              <AntMascot
+                mood="celebrating"
+                app="study"
+                propVariant="pencil"
+                size="xs"
+                interactive
+                ariaLabel=""
+                className="shrink-0"
+              />
               <div>
                 <span className="block text-[11px] font-semibold uppercase tracking-wider text-foreground-muted">
                   Streak
@@ -500,17 +501,12 @@ export function StudyDashboardView({
         {/* Left Primary Column: Enrolled Subjects */}
         <section aria-labelledby="enrolled-subjects-heading" className="xl:col-span-8 space-y-4">
           <div className="flex items-baseline justify-between gap-3">
-            <div>
-              <h2
-                id="enrolled-subjects-heading"
-                className="text-lg font-bold tracking-tight text-foreground"
-              >
-                Enrolled Subjects
-              </h2>
-              <p className="text-xs text-foreground-muted">
-                {activeBoardMeta?.summary}
-              </p>
-            </div>
+            <h2
+              id="enrolled-subjects-heading"
+              className="text-lg font-bold tracking-tight text-foreground"
+            >
+              Enrolled Subjects
+            </h2>
             <span className="font-mono text-xs font-semibold tabular-nums text-foreground-muted">
               {subjects.length} active
             </span>
