@@ -99,123 +99,127 @@ export function TaskListView({
       <li
         key={task.id}
         className={cn(
-          'group flex items-center gap-3 rounded-lg px-2.5 py-2 transition-colors',
+          'group flex flex-col gap-1.5 rounded-lg px-2.5 py-2 transition-colors sm:flex-row sm:items-center sm:gap-3',
           isActive
             ? 'rounded-xl border border-primary-tint-border/90 bg-primary-tint/40 shadow-xs'
             : 'hover:bg-surface-inset/60'
         )}
       >
-        <button
-          type="button"
-          onClick={() => onToggleTask?.(task.id)}
-          aria-label={task.done ? `Mark "${task.title}" as not done` : `Mark "${task.title}" as done`}
-          className={cn(
-            'inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            task.done
-              ? 'border-success bg-success text-on-success'
-              : 'border-border-hover text-transparent hover:border-primary hover:text-primary'
-          )}
-        >
-          <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onSelectTask?.(isActive ? null : task.id)}
-          disabled={task.done}
-          aria-pressed={isActive}
-          title={task.done ? undefined : isActive ? 'Stop tracking this task' : 'Track sessions for this task'}
-          className="min-w-0 flex-1 text-left focus-visible:outline-none disabled:cursor-default"
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className={cn(
-                'block truncate text-sm',
-                task.done ? 'text-foreground-muted line-through' : 'text-foreground',
-                isActive && 'font-semibold text-foreground'
-              )}
-            >
-              {task.title}
-            </span>
-            {isActive && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-solid px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-on-primary">
-                <span className={cn('h-1.5 w-1.5 rounded-full bg-white', timerRunning && 'animate-pulse')} />
-                {timerRunning ? 'Focusing' : 'Active'}
-              </span>
-            )}
-          </div>
-        </button>
-
-        <span
-          className={cn(
-            'shrink-0 font-mono text-xs tabular-nums',
-            isActive ? 'font-semibold text-primary' : 'text-foreground-muted'
-          )}
-          aria-label={`${task.completedPomodoros} of ${task.estimatedPomodoros} sessions`}
-        >
-          {task.completedPomodoros}/{task.estimatedPomodoros}
-        </span>
-
-        <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-50 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-          {!task.done && (
-            <>
-              {/* 1-Click Direct Focus Action */}
-              <button
-                type="button"
-                onClick={() => onStartTask?.(task.id)}
-                title={
-                  isActive && timerRunning
-                    ? 'Pause session (Space)'
-                    : `Start focus session for "${task.title}" (1-click)`
-                }
-                aria-label={
-                  isActive && timerRunning
-                    ? `Pause session for "${task.title}"`
-                    : `Start session for "${task.title}"`
-                }
-                className={cn(
-                  'inline-flex h-8 w-8 items-center justify-center rounded-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  isActive && timerRunning
-                    ? 'bg-primary-solid text-on-primary shadow-xs'
-                    : 'text-primary hover:bg-primary-tint/60 hover:text-primary-solid'
-                )}
-              >
-                {isActive && timerRunning ? (
-                  <Pause className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                ) : (
-                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onChangeEstimate?.(task.id, -1)}
-                disabled={task.estimatedPomodoros <= 1}
-                aria-label="One session fewer"
-                className={iconButton}
-              >
-                <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeEstimate?.(task.id, 1)}
-                disabled={task.estimatedPomodoros >= 20}
-                aria-label="One session more"
-                className={iconButton}
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </>
-          )}
+        <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center sm:gap-3">
           <button
             type="button"
-            onClick={() => onDeleteTask?.(task.id)}
-            aria-label={`Delete "${task.title}"`}
-            className={cn(iconButton, 'hover:bg-destructive-tint hover:text-destructive')}
+            onClick={() => onToggleTask?.(task.id)}
+            aria-label={task.done ? `Mark "${task.title}" as not done` : `Mark "${task.title}" as done`}
+            className={cn(
+              'mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors sm:mt-0',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              task.done
+                ? 'border-success bg-success text-on-success'
+                : 'border-border-hover text-transparent hover:border-primary hover:text-primary'
+            )}
           >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTask?.(isActive ? null : task.id)}
+            disabled={task.done}
+            aria-pressed={isActive}
+            title={task.done ? undefined : isActive ? 'Stop tracking this task' : 'Track sessions for this task'}
+            className="min-w-0 flex-1 text-left focus-visible:outline-none disabled:cursor-default"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:gap-2">
+              <span
+                className={cn(
+                  'block break-words text-sm leading-snug sm:truncate',
+                  task.done ? 'text-foreground-muted line-through' : 'text-foreground',
+                  isActive && 'font-semibold text-foreground'
+                )}
+              >
+                {task.title}
+              </span>
+              {isActive && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-solid px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-on-primary">
+                  <span className={cn('h-1.5 w-1.5 rounded-full bg-current', timerRunning && 'animate-pulse')} />
+                  {timerRunning ? 'Focusing' : 'Active'}
+                </span>
+              )}
+            </div>
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center justify-between gap-2 pl-7.5 sm:justify-end sm:gap-2 sm:pl-0">
+          <span
+            className={cn(
+              'shrink-0 font-mono text-xs tabular-nums',
+              isActive ? 'font-semibold text-primary' : 'text-foreground-muted'
+            )}
+            aria-label={`${task.completedPomodoros} of ${task.estimatedPomodoros} sessions`}
+          >
+            {task.completedPomodoros}/{task.estimatedPomodoros}
+          </span>
+
+          <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-50 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+            {!task.done && (
+              <>
+                {/* 1-Click Direct Focus Action */}
+                <button
+                  type="button"
+                  onClick={() => onStartTask?.(task.id)}
+                  title={
+                    isActive && timerRunning
+                      ? 'Pause session (Space)'
+                      : `Start focus session for "${task.title}" (1-click)`
+                  }
+                  aria-label={
+                    isActive && timerRunning
+                      ? `Pause session for "${task.title}"`
+                      : `Start session for "${task.title}"`
+                  }
+                  className={cn(
+                    'inline-flex h-8 w-8 items-center justify-center rounded-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    isActive && timerRunning
+                      ? 'bg-primary-solid text-on-primary shadow-xs'
+                      : 'text-primary hover:bg-primary-tint/60 hover:text-primary-solid'
+                  )}
+                >
+                  {isActive && timerRunning ? (
+                    <Pause className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onChangeEstimate?.(task.id, -1)}
+                  disabled={task.estimatedPomodoros <= 1}
+                  aria-label="One session fewer"
+                  className={iconButton}
+                >
+                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeEstimate?.(task.id, 1)}
+                  disabled={task.estimatedPomodoros >= 20}
+                  aria-label="One session more"
+                  className={iconButton}
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => onDeleteTask?.(task.id)}
+              aria-label={`Delete "${task.title}"`}
+              className={cn(iconButton, 'hover:bg-destructive-tint hover:text-destructive')}
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </li>
     );
@@ -236,7 +240,7 @@ export function TaskListView({
       </div>
 
       {/* Quick Add Form with Shorthand + Instant Add & Focus */}
-      <form onSubmit={handleSubmit} className="mb-3 flex items-center gap-2">
+      <form onSubmit={handleSubmit} className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
         <label htmlFor={newTaskInputId} className="sr-only">
           New task
         </label>
@@ -253,53 +257,55 @@ export function TaskListView({
           maxLength={140}
           placeholder="Add a task"
           autoComplete="off"
-          className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-surface-card px-3 text-sm text-foreground placeholder:text-foreground-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+          className="h-10 w-full min-w-0 rounded-lg border border-border bg-surface-card px-3 text-sm text-foreground placeholder:text-foreground-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring sm:flex-1"
         />
-        <div
-          className="flex h-10 items-center rounded-lg border border-border bg-surface-card"
-          title="Estimated sessions"
-        >
-          <button
-            type="button"
-            onClick={() => setEstimate((e) => Math.max(1, e - 1))}
-            aria-label="Fewer sessions"
-            className="inline-flex h-full w-8 items-center justify-center text-foreground-muted hover:text-foreground focus-visible:outline-none"
+        <div className="flex items-center gap-2">
+          <div
+            className="flex h-10 shrink-0 items-center rounded-lg border border-border bg-surface-card"
+            title="Estimated sessions"
           >
-            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => setEstimate((e) => Math.max(1, e - 1))}
+              aria-label="Fewer sessions"
+              className="inline-flex h-full w-8 items-center justify-center text-foreground-muted hover:text-foreground focus-visible:outline-none"
+            >
+              <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <span
+              className="w-5 text-center font-mono text-sm tabular-nums text-foreground"
+              aria-label={`${estimate} sessions`}
+            >
+              {estimate}
+            </span>
+            <button
+              type="button"
+              onClick={() => setEstimate((e) => Math.min(20, e + 1))}
+              aria-label="More sessions"
+              className="inline-flex h-full w-8 items-center justify-center text-foreground-muted hover:text-foreground focus-visible:outline-none"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <button
+            type="submit"
+            disabled={!title.trim()}
+            title="Add task (Enter)"
+            className="h-10 flex-1 rounded-lg bg-surface-inset px-3 text-sm font-semibold text-foreground transition-colors hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 sm:flex-initial"
+          >
+            Add
           </button>
-          <span
-            className="w-5 text-center font-mono text-sm tabular-nums text-foreground"
-            aria-label={`${estimate} sessions`}
-          >
-            {estimate}
-          </span>
           <button
             type="button"
-            onClick={() => setEstimate((e) => Math.min(20, e + 1))}
-            aria-label="More sessions"
-            className="inline-flex h-full w-8 items-center justify-center text-foreground-muted hover:text-foreground focus-visible:outline-none"
+            onClick={handleAddAndFocus}
+            disabled={!title.trim()}
+            title="Add and immediately start timer (Ctrl+Enter)"
+            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 sm:flex-initial"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            <span>Focus</span>
           </button>
         </div>
-        <button
-          type="submit"
-          disabled={!title.trim()}
-          title="Add task (Enter)"
-          className="h-10 rounded-lg bg-surface-inset px-3 text-sm font-semibold text-foreground transition-colors hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-        >
-          Add
-        </button>
-        <button
-          type="button"
-          onClick={handleAddAndFocus}
-          disabled={!title.trim()}
-          title="Add and immediately start timer (Ctrl+Enter)"
-          className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-        >
-          <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-          <span className="hidden sm:inline">Focus</span>
-        </button>
       </form>
 
       {tasks.length === 0 ? (

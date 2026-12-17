@@ -50,7 +50,9 @@ import {
 } from '../../../lib/timetable/engine';
 import {
   TIMETABLE_STORAGE_KEY,
+  loadPreferredTimetableView,
   loadTimetableState,
+  savePreferredTimetableView,
   saveTimetableState,
 } from '../../../lib/timetable/storage';
 import {
@@ -92,9 +94,9 @@ export interface SmartTimetableViewProps {
 }
 
 const VIEW_TABS: { id: TimetableViewMode; label: string }[] = [
+  { id: 'month', label: 'Month' },
   { id: 'week', label: 'Week' },
   { id: 'day', label: 'Day' },
-  { id: 'month', label: 'Month' },
 ];
 
 const MONTH_DENSITY_OPTIONS: { id: MonthDensityMode; label: string }[] = [
@@ -130,11 +132,16 @@ export function SmartTimetableView({
   onBlockDeleted,
   onReminderSaved,
 }: SmartTimetableViewProps) {
-  const [state, setState] = useState<TimetablePersistedState>(
-    () =>
-      initialState ??
-      createPresetTimetableState('workday-coaching', DEFAULT_TIMETABLE_REFERENCE_DATE)
-  );
+  const [state, setState] = useState<TimetablePersistedState>(() => {
+    if (initialState) {
+      // Authenticated D1 bootstrap does not store viewMode yet; default to Month view
+      // unless the user explicitly switches modes (restored on mount from local preference).
+      return persistToLocalStorage
+        ? initialState
+        : { ...initialState, viewMode: 'month' };
+    }
+    return createPresetTimetableState('workday-coaching', DEFAULT_TIMETABLE_REFERENCE_DATE);
+  });
   const stateRef = useRef(state);
   const [hydrated, setHydrated] = useState(false);
   const [todayIso, setTodayIso] = useState(DEFAULT_TIMETABLE_REFERENCE_DATE);
@@ -148,6 +155,8 @@ export function SmartTimetableView({
 
   const [presetMenuOpen, setPresetMenuOpen] = useState(false);
   const presetMenuRef = useRef<HTMLDivElement | null>(null);
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
+  const mobileOptionsRef = useRef<HTMLDivElement | null>(null);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorDraft, setEditorDraft] = useState<BlockEditorDraft | null>(null);
@@ -172,17 +181,22 @@ export function SmartTimetableView({
     [onStateChange]
   );
 
-  // Hydrate saved state, zoom, density, and real local time on mount
+  // Hydrate saved state, zoom, density, view preference, and real local time on mount
   useEffect(() => {
     document.title = 'Smart Timetable · Flow — The ANTs Productivity Studio';
     const now = new Date();
     setTodayIso(toIsoDate(now));
     setNowMinutes(now.getHours() * 60 + now.getMinutes());
+    const preferredView = loadPreferredTimetableView();
     if (persistToLocalStorage) {
       const saved = loadTimetableState(storageKey);
       if (saved) {
-        stateRef.current = saved;
-        setState(saved);
+        const nextSaved: TimetablePersistedState = {
+          ...saved,
+          viewMode: preferredView ?? 'month',
+        };
+        stateRef.current = nextSaved;
+        setState(nextSaved);
       }
       try {
         const savedZoom = localStorage.getItem(TIMETABLE_ZOOM_STORAGE_KEY);
@@ -203,6 +217,10 @@ export function SmartTimetableView({
       } catch {
         // ignore storage errors
       }
+    } else if (preferredView && preferredView !== stateRef.current.viewMode) {
+      const next = { ...stateRef.current, viewMode: preferredView };
+      stateRef.current = next;
+      setState(next);
     }
     setHydrated(true);
   }, [persistToLocalStorage, storageKey]);
@@ -236,20 +254,29 @@ export function SmartTimetableView({
     return () => window.clearInterval(id);
   }, []);
 
-  // Close Presets popover on outside click or Escape
+  // Close Presets & Mobile Options popovers on outside click or Escape
   useEffect(() => {
-    if (!presetMenuOpen) return;
+    if (!presetMenuOpen && !mobileOptionsOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
       if (
+        presetMenuOpen &&
         presetMenuRef.current &&
         !presetMenuRef.current.contains(event.target as Node)
       ) {
         setPresetMenuOpen(false);
       }
+      if (
+        mobileOptionsOpen &&
+        mobileOptionsRef.current &&
+        !mobileOptionsRef.current.contains(event.target as Node)
+      ) {
+        setMobileOptionsOpen(false);
+      }
     };
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setPresetMenuOpen(false);
+        setMobileOptionsOpen(false);
       }
     };
     window.addEventListener('pointerdown', handlePointerDown);
@@ -258,7 +285,7 @@ export function SmartTimetableView({
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [presetMenuOpen]);
+  }, [presetMenuOpen, mobileOptionsOpen]);
 
   const applyHourHeight = useCallback(
     (nextRaw: number, fit = false) => {
@@ -400,6 +427,26 @@ export function SmartTimetableView({
     const end = weekDates[6] ?? state.selectedDate;
     return `${formatFullDateLabel(start)} – ${formatFullDateLabel(end)}`;
   }, [state.viewMode, state.selectedDate, weekDates]);
+
+  const compactPeriodLabel = useMemo(() => {
+    if (state.viewMode !== 'week') return periodLabel;
+    const startDate = parseIsoDate(weekDates[0] ?? state.selectedDate);
+    const endDate = parseIsoDate(weekDates[6] ?? state.selectedDate);
+    const startMonth = startDate.toLocaleDateString('en-US', { month: 'short' });
+    const endMonth = endDate.toLocaleDateString('en-US', { month: 'short' });
+    if (startMonth === endMonth) {
+      return `${startMonth} ${startDate.getDate()} – ${endDate.getDate()}`;
+    }
+    return `${startMonth} ${startDate.getDate()} – ${endMonth} ${endDate.getDate()}`;
+  }, [state.viewMode, state.selectedDate, weekDates, periodLabel]);
+
+  const setViewMode = useCallback(
+    (nextMode: TimetableViewMode) => {
+      savePreferredTimetableView(nextMode);
+      commit({ ...stateRef.current, viewMode: nextMode });
+    },
+    [commit]
+  );
 
   const stepPeriod = (direction: -1 | 1) => {
     const current = stateRef.current;
@@ -545,6 +592,7 @@ export function SmartTimetableView({
       showOvernightHours: stateRef.current.showOvernightHours,
     });
     setPresetMenuOpen(false);
+    setMobileOptionsOpen(false);
   };
 
   const activePresetLabel =
@@ -558,16 +606,26 @@ export function SmartTimetableView({
       user={user}
       headerActions={<ThemeToggle />}
     >
-      {/* Compact Two-Row Timetable Toolbar */}
+      {/* Responsive Timetable Toolbar — clean mobile hierarchy, zero off-screen popovers */}
       <div className="ants-workspace-enter flex flex-col gap-2.5 border-b border-border pb-3">
-        {/* Row 1: Date Stepper + View Switcher + Primary CTA */}
+        {/* Row 1: Title + Date Stepper + View Switcher + Primary CTA */}
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-              Smart Timetable
-            </h1>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+                Smart Timetable
+              </h1>
+              <Button
+                size="sm"
+                className="sm:hidden"
+                leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => openQuickAdd(state.selectedDate, 6 * 60 + 15)}
+              >
+                Block
+              </Button>
+            </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start">
               <div className="flex items-center gap-0.5 rounded-lg border border-border bg-surface-card p-0.5">
                 <button
                   type="button"
@@ -595,19 +653,20 @@ export function SmartTimetableView({
               </div>
 
               <span className="font-mono text-xs font-semibold tabular-nums text-foreground-muted">
-                {periodLabel}
+                <span className="sm:hidden">{compactPeriodLabel}</span>
+                <span className="hidden sm:inline">{periodLabel}</span>
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {/* Week / Day / Month Mode Switcher */}
+          <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-2.5">
+            {/* Month / Week / Day Mode Switcher */}
             <div
               ref={viewTabsRef}
               role="tablist"
               aria-label="Timetable view mode"
               data-gliding-ready={viewTabsIndicatorReady ? 'true' : 'false'}
-              className="ants-glide-host relative inline-flex rounded-lg bg-surface-inset p-1"
+              className="ants-glide-host relative inline-flex flex-1 rounded-lg bg-surface-inset p-1 sm:flex-initial"
             >
               <span
                 aria-hidden="true"
@@ -629,9 +688,9 @@ export function SmartTimetableView({
                     role="tab"
                     aria-selected={active}
                     data-active={active ? 'true' : 'false'}
-                    onClick={() => commit({ ...stateRef.current, viewMode: t.id })}
+                    onClick={() => setViewMode(t.id)}
                     className={cn(
-                      'ants-glide-item relative z-10 rounded-md px-3 py-1 text-xs font-semibold transition-colors active:scale-[0.98]',
+                      'ants-glide-item relative z-10 flex-1 rounded-md px-3 py-1.5 text-center text-xs font-semibold transition-colors active:scale-[0.98] sm:flex-initial sm:py-1',
                       active
                         ? 'bg-surface-card text-foreground shadow-[var(--shadow-tier-1)]'
                         : 'text-foreground-muted hover:text-foreground'
@@ -643,8 +702,180 @@ export function SmartTimetableView({
               })}
             </div>
 
+            {/* Mobile Viewport-Clamped Options Popover */}
+            <div ref={mobileOptionsRef} className="relative md:hidden">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={mobileOptionsOpen}
+                onClick={() => setMobileOptionsOpen((v) => !v)}
+                className={cn(
+                  'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors',
+                  mobileOptionsOpen
+                    ? 'border-primary-tint-border bg-primary-tint text-on-primary-tint'
+                    : 'border-border bg-surface-card text-foreground hover:border-border-hover'
+                )}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>View</span>
+              </button>
+
+              {mobileOptionsOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Timetable view options"
+                  className="absolute right-0 z-40 mt-2 w-[min(19rem,calc(100vw-2rem))] space-y-3 rounded-xl border border-border bg-popover p-3 shadow-[var(--shadow-tier-3)]"
+                >
+                  {state.viewMode === 'month' ? (
+                    <div>
+                      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-foreground-subtle">
+                        Month Density
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface-inset p-0.5">
+                        {MONTH_DENSITY_OPTIONS.map((opt) => {
+                          const active = monthDensity === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => handleSelectMonthDensity(opt.id)}
+                              className={cn(
+                                'rounded-md px-1.5 py-1.5 text-[11px] font-semibold transition-colors',
+                                active
+                                  ? 'bg-surface-card text-foreground shadow-[var(--shadow-tier-1)]'
+                                  : 'text-foreground-muted hover:text-foreground'
+                              )}
+                            >
+                              {opt.label === 'Comfortable' ? 'Normal' : opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-foreground-subtle">
+                        <span>Timeline Scale</span>
+                        <span className="font-mono text-foreground">{hourHeight}px/hr</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-card p-1">
+                        <button
+                          type="button"
+                          onClick={handleFitZoom}
+                          aria-pressed={isFitZoom}
+                          className={cn(
+                            'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition-colors',
+                            isFitZoom
+                              ? 'bg-primary-tint text-on-primary-tint'
+                              : 'text-foreground-muted hover:bg-surface-inset hover:text-foreground'
+                          )}
+                        >
+                          <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                          Fit
+                        </button>
+                        <input
+                          type="range"
+                          min={MIN_ZOOM_HOUR_HEIGHT}
+                          max={MAX_ZOOM_HOUR_HEIGHT}
+                          step={4}
+                          value={hourHeight}
+                          aria-label="Timetable zoom (pixels per hour)"
+                          onChange={(e) => applyHourHeight(Number(e.target.value), false)}
+                          className="h-1.5 min-w-0 flex-1 cursor-pointer accent-primary"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {state.viewMode !== 'month' && (
+                      <button
+                        type="button"
+                        aria-pressed={state.showOvernightHours}
+                        onClick={() =>
+                          commit({
+                            ...stateRef.current,
+                            showOvernightHours: !stateRef.current.showOvernightHours,
+                          })
+                        }
+                        className={cn(
+                          'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-colors',
+                          state.showOvernightHours
+                            ? 'border-primary-tint-border bg-primary-tint font-semibold text-on-primary-tint'
+                            : 'border-border bg-surface-card text-foreground'
+                        )}
+                      >
+                        <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{state.showOvernightHours ? '00–24h' : '00–06 Fold'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      aria-pressed={state.showExams}
+                      onClick={() =>
+                        commit({ ...stateRef.current, showExams: !stateRef.current.showExams })
+                      }
+                      className={cn(
+                        'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-colors',
+                        state.viewMode === 'month' && 'col-span-2',
+                        state.showExams
+                          ? 'border-primary-tint-border bg-primary-tint font-semibold text-on-primary-tint'
+                          : 'border-border bg-surface-card text-foreground-muted'
+                      )}
+                    >
+                      <GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Study Exams</span>
+                    </button>
+                  </div>
+
+                  <div className="border-t border-border-subtle pt-2.5">
+                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-foreground-subtle">
+                      Demo Schedules
+                    </div>
+                    <div className="space-y-1">
+                      {PRESET_OPTIONS.map((p) => {
+                        const active = state.presetId === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => switchPreset(p.id)}
+                            className={cn(
+                              'flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors',
+                              active
+                                ? 'bg-primary-tint text-on-primary-tint'
+                                : 'text-foreground hover:bg-surface-inset'
+                            )}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold">{p.label}</div>
+                              <div className="text-[11px] leading-snug opacity-80">{p.hint}</div>
+                            </div>
+                            {active && (
+                              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            )}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => switchPreset(state.presetId)}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-foreground-muted transition-colors hover:bg-surface-inset hover:text-foreground"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Reset active preset</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <Button
               size="sm"
+              className="hidden sm:inline-flex"
               leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
               onClick={() => openQuickAdd(state.selectedDate, 6 * 60 + 15)}
             >
@@ -653,8 +884,8 @@ export function SmartTimetableView({
           </div>
         </div>
 
-        {/* Row 2: Unified Zoom / Density Strip + Overnight + Exams + Compact Presets Menu */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-muted">
+        {/* Row 2 (Desktop & Tablet): Inline Zoom / Density + Overnight + Exams + Viewport-Safe Presets Menu */}
+        <div className="hidden flex-wrap items-center justify-between gap-2 text-xs text-foreground-muted md:flex">
           <div className="flex flex-wrap items-center gap-2">
             {state.viewMode === 'month' ? (
               <div
@@ -808,7 +1039,7 @@ export function SmartTimetableView({
               <div
                 role="menu"
                 aria-label="Timetable presets"
-                className="absolute right-0 z-40 mt-1.5 w-60 overflow-hidden rounded-xl border border-border bg-popover p-1.5 shadow-[var(--shadow-tier-3)]"
+                className="absolute right-0 z-40 mt-1.5 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-popover p-1.5 shadow-[var(--shadow-tier-3)]"
               >
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-foreground-subtle">
                   Demo Schedules
@@ -859,7 +1090,7 @@ export function SmartTimetableView({
       {state.showExams && exams.length > 0 && (
         <section
           aria-label="Synced exam countdowns from Study"
-          className="mt-3.5 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-card px-3.5 py-2"
+          className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface-card px-3 py-2 sm:gap-2 sm:px-3.5"
         >
           <span className="text-xs font-semibold text-foreground-muted">
             Study Exam Sync:
@@ -868,15 +1099,16 @@ export function SmartTimetableView({
             <button
               key={exam.id}
               type="button"
-              onClick={() =>
+              onClick={() => {
+                savePreferredTimetableView('day');
                 commit({
                   ...stateRef.current,
                   selectedDate: exam.examDate,
                   viewMode: 'day',
-                })
-              }
+                });
+              }}
               title={`${exam.board} · ${exam.examDate} (click to view day)`}
-              className="inline-flex items-center gap-1.5 rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex max-w-full items-center gap-1.5 rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Badge
                 variant={
@@ -889,6 +1121,7 @@ export function SmartTimetableView({
                 dot={exam.tone === 'danger'}
                 code={exam.code}
                 mono
+                className="max-w-full whitespace-normal text-left leading-tight"
               >
                 {exam.title} · {exam.daysLeft}d
               </Badge>
@@ -926,7 +1159,14 @@ export function SmartTimetableView({
                 showOvernightHours: !stateRef.current.showOvernightHours,
               })
             }
-            onSwitchToDay={() => commit({ ...stateRef.current, viewMode: 'day' })}
+            onSwitchToDay={(iso) => {
+              savePreferredTimetableView('day');
+              commit({
+                ...stateRef.current,
+                selectedDate: iso ?? stateRef.current.selectedDate,
+                viewMode: 'day',
+              });
+            }}
             onWheelZoom={handleWheelZoom}
           />
         )}
@@ -968,9 +1208,20 @@ export function SmartTimetableView({
               commit({
                 ...stateRef.current,
                 selectedDate: iso,
-                viewMode: 'day',
               })
             }
+            onOpenDayView={(iso) => {
+              savePreferredTimetableView('day');
+              commit({
+                ...stateRef.current,
+                selectedDate: iso,
+                viewMode: 'day',
+              });
+            }}
+            onQuickAddSlot={openQuickAdd}
+            onEditBlock={openEditBlock}
+            onToggleBlockComplete={handleToggleBlockComplete}
+            onOpenReminder={(block) => setReminderBlockId(block.id)}
           />
         )}
       </section>

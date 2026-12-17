@@ -37,8 +37,10 @@ import {
   type TimetableBlock,
 } from '../lib/timetable/engine';
 import {
+  loadPreferredTimetableView,
   loadTimetableState,
   sanitizeTimetableState,
+  savePreferredTimetableView,
   saveTimetableState,
 } from '../lib/timetable/storage';
 import {
@@ -157,20 +159,28 @@ describe('@ants/flow [ZYY-3.3] Smart Timetable Views & Helpers', () => {
     };
 
     const preset = createPresetTimetableState('scholar-ial', '2026-11-11');
+    expect(preset.viewMode).toBe('month');
+    expect(createPresetTimetableState('workday-coaching', '2026-11-11').viewMode).toBe('month');
     expect(preset.telegramConnected).toBe(false);
     expect(preset.telegramHandle).toBe('');
     expect(saveTimetableState(preset, 'tt-test', fakeStorage)).toBe(true);
     const loaded = loadTimetableState('tt-test', fakeStorage);
     expect(loaded?.presetId).toBe('scholar-ial');
+    expect(loaded?.viewMode).toBe('month');
     expect(loaded?.showOvernightHours).toBe(false);
     expect(loaded?.telegramConnected).toBe(false);
     expect(loaded?.telegramHandle).toBe('');
     expect(loaded?.blocks.length).toBe(preset.blocks.length);
 
-    // Payload missing telegram flags never auto-links
+    // Payload missing telegram flags never auto-links and defaults to Month view
     const sanitizedLegacy = sanitizeTimetableState({ blocks: preset.blocks });
+    expect(sanitizedLegacy?.viewMode).toBe('month');
     expect(sanitizedLegacy?.telegramConnected).toBe(false);
     expect(sanitizedLegacy?.telegramHandle).toBe('');
+
+    expect(loadPreferredTimetableView('tt-view-pref', fakeStorage)).toBeNull();
+    savePreferredTimetableView('week', 'tt-view-pref', fakeStorage);
+    expect(loadPreferredTimetableView('tt-view-pref', fakeStorage)).toBe('week');
 
     expect(sanitizeTimetableState({ blocks: [] })).toBeNull();
   });

@@ -60,41 +60,54 @@ const QR_PREVIEW_MATRIX: readonly string[] = [
   '11101011011',
 ];
 
+function readCssVar(
+  style: CSSStyleDeclaration | null,
+  name: string,
+  fallback: string
+): string {
+  const value = style?.getPropertyValue(name).trim();
+  return value || fallback;
+}
+
 function readPaletteFromDom(): CanvasPalette {
   const isDark =
     typeof document !== 'undefined' &&
     document.documentElement.classList.contains('dark');
+  const style =
+    typeof window !== 'undefined' && typeof document !== 'undefined'
+      ? window.getComputedStyle(document.documentElement)
+      : null;
 
   if (isDark) {
     return {
-      bg: '#121212',
-      surface: '#1A1A1A',
-      surfaceElevated: '#232323',
-      border: '#2E2D2A',
-      fg: '#F5F3EE',
-      muted: '#A39E93',
-      accent: '#F59E0B',
-      accentTint: 'rgba(245, 158, 11, 0.16)',
-      accentText: '#FBBF24',
-      success: '#10B981',
-      successTint: 'rgba(16, 185, 129, 0.16)',
-      danger: '#F43F5E',
+      bg: readCssVar(style, '--background', '#111827'),
+      surface: readCssVar(style, '--surface-card', '#1A2234'),
+      surfaceElevated: readCssVar(style, '--surface-elevated', '#222C42'),
+      border: readCssVar(style, '--border', 'rgba(247, 248, 250, 0.11)'),
+      fg: readCssVar(style, '--foreground', '#F7F8FA'),
+      muted: readCssVar(style, '--foreground-muted', '#CBD5E1'),
+      accent: readCssVar(style, '--primary', '#60A5FA'),
+      accentTint: readCssVar(style, '--primary-tint', 'rgba(96, 165, 250, 0.14)'),
+      accentText: readCssVar(style, '--on-primary-tint', '#DBEAFE'),
+      success: readCssVar(style, '--success', '#34D399'),
+      successTint: readCssVar(style, '--success-tint', 'rgba(52, 211, 153, 0.14)'),
+      danger: readCssVar(style, '--destructive', '#FB7185'),
     };
   }
 
   return {
-    bg: '#FAF9F6',
-    surface: '#FFFFFF',
-    surfaceElevated: '#F3F1EC',
-    border: '#E5E1D8',
-    fg: '#1C1917',
-    muted: '#6B665E',
-    accent: '#D97706',
-    accentTint: 'rgba(217, 119, 6, 0.12)',
-    accentText: '#B45309',
-    success: '#059669',
-    successTint: 'rgba(5, 150, 105, 0.12)',
-    danger: '#E11D48',
+    bg: readCssVar(style, '--background', '#F7F8FA'),
+    surface: readCssVar(style, '--surface-card', '#FFFFFF'),
+    surfaceElevated: readCssVar(style, '--surface-inset', '#E8EDF4'),
+    border: readCssVar(style, '--border', '#D0D8E5'),
+    fg: readCssVar(style, '--foreground', '#111827'),
+    muted: readCssVar(style, '--foreground-muted', '#4B5563'),
+    accent: readCssVar(style, '--primary', '#1D4ED8'),
+    accentTint: readCssVar(style, '--primary-tint', '#EFF6FF'),
+    accentText: readCssVar(style, '--on-primary-tint', '#1E40AF'),
+    success: readCssVar(style, '--success', '#047857'),
+    successTint: readCssVar(style, '--success-tint', '#ECFDF5'),
+    danger: readCssVar(style, '--destructive', '#BE123C'),
   };
 }
 
@@ -561,7 +574,7 @@ function drawOrgProductsFrame(
     QR_PREVIEW_MATRIX.forEach((row, rIdx) => {
       for (let cIdx = 0; cIdx < row.length; cIdx += 1) {
         if (row[cIdx] === '1') {
-          ctx.fillStyle = '#1C1917';
+          ctx.fillStyle = '#111827';
           ctx.fillRect(qrX + cIdx * cell, qrY + rIdx * cell, cell - 1, cell - 1);
         }
       }

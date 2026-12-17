@@ -16,7 +16,7 @@ export interface ThemeToggleProps {
   theme?: ThemeMode;
   /** Default initial theme when uncontrolled */
   defaultTheme?: ThemeMode;
-  /** Callback fired when theme switches between Light ("The ANTs Academic System") and Dark ("Amber Academic Studio") */
+  /** Callback fired when theme switches between Light ("The ANTs Academic System") and Dark ("Midnight Cobalt Studio") */
   onThemeChange?: (theme: ThemeMode) => void;
   /** Show text label alongside icon */
   showLabel?: boolean;
@@ -330,8 +330,8 @@ export function ThemeToggle({
     <button
       type="button"
       onClick={handleToggle}
-      aria-label={isDark ? 'Switch to Light Academic theme' : 'Switch to Amber Dark Studio theme'}
-      title={isDark ? 'Light Mode (The ANTs Academic System)' : 'Dark Mode (Amber Academic Studio)'}
+      aria-label={isDark ? 'Switch to Light Academic theme' : 'Switch to Midnight Cobalt Dark theme'}
+      title={isDark ? 'Light Mode (The ANTs Academic System)' : 'Dark Mode (Midnight Cobalt Studio)'}
       className={cn(
         'group inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-card px-2.5 py-1.5 text-xs font-semibold text-foreground transition-[color,background-color,border-color,transform] duration-150',
         'hover:border-border-hover hover:bg-surface-inset active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -344,7 +344,7 @@ export function ThemeToggle({
         <Moon className="h-4 w-4 text-primary transition-transform duration-200 group-hover:-rotate-12" aria-hidden="true" />
       )}
       {showLabel && (
-        <span>{isDark ? 'Amber Dark' : 'Academic Light'}</span>
+        <span>{isDark ? 'Cobalt Dark' : 'Academic Light'}</span>
       )}
     </button>
   );

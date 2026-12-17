@@ -15,6 +15,7 @@ import type {
 } from './engine';
 
 export const TIMETABLE_STORAGE_KEY = 'ants-flow-timetable-v1';
+export const TIMETABLE_VIEW_PREF_KEY = 'ants-flow-timetable-view-v1';
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -123,7 +124,7 @@ export function sanitizeTimetableState(raw: unknown): TimetablePersistedState | 
   return {
     version: 1,
     presetId: pick(raw.presetId, PRESETS, 'workday-coaching'),
-    viewMode: pick(raw.viewMode, VIEW_MODES, 'week'),
+    viewMode: pick(raw.viewMode, VIEW_MODES, 'month'),
     selectedDate: isIsoDate(raw.selectedDate) ? raw.selectedDate : '2026-11-11',
     showExams: typeof raw.showExams === 'boolean' ? raw.showExams : true,
     showOvernightHours: typeof raw.showOvernightHours === 'boolean' ? raw.showOvernightHours : false,
@@ -183,6 +184,35 @@ export function clearTimetableState(
   const store = resolveStorage(storage);
   try {
     store?.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPreferredTimetableView(
+  key: string = TIMETABLE_VIEW_PREF_KEY,
+  storage?: StorageLike
+): TimetableViewMode | null {
+  const store = resolveStorage(storage);
+  if (!store) return null;
+  try {
+    const raw = store.getItem(key);
+    if (raw === 'month' || raw === 'week' || raw === 'day') return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePreferredTimetableView(
+  viewMode: TimetableViewMode,
+  key: string = TIMETABLE_VIEW_PREF_KEY,
+  storage?: StorageLike
+): void {
+  const store = resolveStorage(storage);
+  if (!store) return;
+  try {
+    store.setItem(key, viewMode);
   } catch {
     // ignore
   }

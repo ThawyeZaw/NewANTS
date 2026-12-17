@@ -36,7 +36,7 @@ Unlike generic tutoring directories or gated course marketplaces, `the-ants.org`
 
 ## Brand Commitments
 
-- **Paired Stitch Design System (`@ants/ui/styles/tokens.css`):** Light (*The ANTs Academic System*) + Dark (*Amber Academic Studio*), semantic classes only (zero raw hex values in TSX), `Plus Jakarta Sans` for UI & editorial prose, `JetBrains Mono` (`font-mono tabular-nums`) for data/metrics/codes/dates, and `lucide-react` icons exclusively.
+- **Paired Stitch Design System (`@ants/ui/styles/tokens.css`):** Light (*The ANTs Academic System*) + Dark (*Midnight Cobalt Studio*), semantic classes only (zero raw hex values in TSX), `Plus Jakarta Sans` for UI & editorial prose, `JetBrains Mono` (`font-mono tabular-nums`) for data/metrics/codes/dates, and `lucide-react` icons exclusively.
 
 ## Product Principles
 

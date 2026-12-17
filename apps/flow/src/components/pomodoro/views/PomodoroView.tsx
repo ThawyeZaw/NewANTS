@@ -869,7 +869,7 @@ export function PomodoroView({
                       data-active={active ? 'true' : 'false'}
                       onClick={() => selectPhase(phase)}
                       className={cn(
-                        'ants-glide-item relative z-10 min-h-[38px] rounded-md px-3 py-1.5 text-sm font-medium transition-colors sm:px-4',
+                        'ants-glide-item relative z-10 min-h-[38px] rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-4 sm:text-sm',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
                         active ? 'bg-surface-card text-foreground shadow-[var(--shadow-tier-1)]' : 'text-foreground-muted hover:text-foreground'
                       )}
@@ -1006,7 +1006,7 @@ export function PomodoroView({
                     ) : (
                       <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    <span className="max-w-[100px] truncate">{activeAmbientSound.label}</span>
+                    <span>{activeAmbientSound.label}</span>
                   </button>
 
                   {/* Focus Mode Launcher */}
@@ -1048,7 +1048,7 @@ export function PomodoroView({
                     ariaLabel=""
                     className="shrink-0"
                   />
-                  <p className="min-w-0 truncate text-xs font-medium text-foreground-muted">
+                  <p className="min-w-0 text-xs font-medium leading-snug text-foreground-muted">
                     {miloState.message}
                   </p>
                 </div>

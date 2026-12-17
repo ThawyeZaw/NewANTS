@@ -40,8 +40,8 @@ const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export const ACCENT_OPTIONS: { id: AccentId; label: string }[] = [
-  { id: 'amber', label: 'Amber' },
   { id: 'ocean', label: 'Ocean' },
+  { id: 'amber', label: 'Gold' },
   { id: 'forest', label: 'Forest' },
   { id: 'rose', label: 'Rose' },
   { id: 'violet', label: 'Violet' },

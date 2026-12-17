@@ -640,7 +640,7 @@ export function createPresetTimetableState(
     return {
       version: 1,
       presetId: 'scholar-ial',
-      viewMode: 'week',
+      viewMode: 'month',
       selectedDate: referenceDate,
       showExams: true,
       showOvernightHours: false,
@@ -653,7 +653,7 @@ export function createPresetTimetableState(
   return {
     version: 1,
     presetId: 'workday-coaching',
-    viewMode: 'week',
+    viewMode: 'month',
     selectedDate: referenceDate,
     showExams: true,
     showOvernightHours: false,

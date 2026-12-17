@@ -88,6 +88,18 @@ describe('@ants/ui [ZYY-1.1] & [ZYY-1.2] Primitives & Ecosystem Chrome', () => {
     const css = fs.readFileSync(tokensPath, 'utf8');
 
     for (const token of [
+      '--background: #f7f8fa;',
+      '--surface-inset: #e8edf4;',
+      '--border: #d0d8e5;',
+      '--primary: #1d4ed8;',
+      '--secondary: #f4d35e;',
+      '--secondary-tint: #fdf8e1;',
+      '--background: #111827;',
+      '--primary: #60a5fa;',
+      '--secondary-tint: rgba(244, 211, 94, 0.14);',
+      '--secondary-tint',
+      '--color-secondary',
+      '@custom-variant dark',
       '--ease-out-expo',
       '--ease-spring',
       '--duration-route',
@@ -144,7 +156,7 @@ describe('@ants/ui [ZYY-1.1] & [ZYY-1.2] Primitives & Ecosystem Chrome', () => {
 
   it('provides realistic mock data for DesignSystemShowcaseView', () => {
     expect(MOCK_DESIGN_SYSTEM_DATA.systemNameLight).toBe('The ANTs Academic System');
-    expect(MOCK_DESIGN_SYSTEM_DATA.systemNameDark).toBe('Amber Academic Studio');
+    expect(MOCK_DESIGN_SYSTEM_DATA.systemNameDark).toBe('Midnight Cobalt Studio');
     expect(MOCK_DESIGN_SYSTEM_DATA.sampleSubjects.length).toBeGreaterThan(0);
     expect(MOCK_DESIGN_SYSTEM_DATA.sampleChecklist.length).toBeGreaterThan(0);
   });
