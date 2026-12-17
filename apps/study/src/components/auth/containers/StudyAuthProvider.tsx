@@ -10,7 +10,7 @@ import {
   type MockUserProfile,
   type UserRole,
 } from '@ants/ui';
-import { AuthProvider, authClient, useSession } from '@ants/auth-client';
+import { AuthProvider, useSession } from '@ants/auth-client';
 
 function toMockUserFromAuth(
   user: {
@@ -55,7 +55,7 @@ function toMockUserFromAuth(
 }
 
 function StudyAuthSessionBridge() {
-  const { status, user, profile } = useSession();
+  const { status, user, profile, signOut } = useSession();
   const prevStatusRef = useRef<string>('loading');
   const syncingBridgeRef = useRef(false);
 
@@ -93,14 +93,14 @@ function StudyAuthSessionBridge() {
       if (syncingBridgeRef.current) return;
       const current = loadAuthSession();
       if (current.status === 'guest' && status === 'authenticated') {
-        void authClient.signOut();
+        void signOut();
       }
     };
     window.addEventListener(ANTS_AUTH_SESSION_EVENT, handleUiAuthChange);
     return () => {
       window.removeEventListener(ANTS_AUTH_SESSION_EVENT, handleUiAuthChange);
     };
-  }, [status]);
+  }, [status, signOut]);
 
   return null;
 }

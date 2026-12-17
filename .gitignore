@@ -30,3 +30,7 @@ Thumbs.db
 .vscode/*
 !.vscode/settings.json
 
+# Local knowledge graph cache
+graphify-out/
+.graphifyignore
+

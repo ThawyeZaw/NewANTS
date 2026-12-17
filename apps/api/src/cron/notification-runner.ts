@@ -4,16 +4,26 @@ import {
   asc,
   createDb,
   eq,
+  isNotNull,
   lte,
+  ne,
   notificationPreferences,
   notificationQueue,
   notifications,
   nowIso,
   profiles,
+  tasks,
+  timetableEvents,
   type AntsDatabase,
 } from '@ants/db';
 import { generateEntityId } from '../auth/crypto';
 import type { ApiBindings } from '../types';
+import {
+  computeNextRecurrenceDateIso,
+  extractIanaTimezone,
+  getLocalDateParts,
+  zonedLocalDateTimeToUtcIso,
+} from './timezone';
 
 export const MAX_NOTIFICATION_ATTEMPTS = 3;
 const DEFAULT_CRON_BATCH_LIMIT = 50;
@@ -72,16 +82,32 @@ export function isNotificationSourceEnabled(
   }
 }
 
-export function formatQueuedNotification(item: NotificationQueueRow): {
+export function escapeTelegramHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function resolveCleanBotUsername(botUsername?: string): string {
+  const cleaned = (botUsername ?? '').trim().replace(/^@+/, '').replace(/[^a-zA-Z0-9_]/g, '');
+  return cleaned || 'TheANTsFlowBot';
+}
+
+export function formatQueuedNotification(
+  item: NotificationQueueRow,
+  botUsername?: string
+): {
   title: string;
   body: string;
   telegramText: string;
   actionUrl: string | null;
 } {
+  const cleanBot = resolveCleanBotUsername(botUsername);
   const payload = item.payloadJson ?? {};
   const explicitTitle = readStringField(payload, 'title');
   const explicitMessage = readStringField(payload, 'message') ?? readStringField(payload, 'body');
-  const explicitActionUrl = readStringField(payload, 'actionUrl');
+  const explicitActionUrl = readStringField(payload, 'actionUrl') ?? readStringField(payload, 'deepLinkUrl');
   const startLabel = readStringField(payload, 'startLabel');
   const leadMinutes = readNumberField(payload, 'leadMinutes');
 
@@ -95,7 +121,7 @@ export function formatQueuedNotification(item: NotificationQueueRow): {
       return {
         title,
         body,
-        telegramText: `⏰ *Flow Block Reminder*\n${title}\n${body}`,
+        telegramText: `⏰ <b>Flow Block Reminder</b>\n<b>${escapeTelegramHtml(title)}</b>\n${escapeTelegramHtml(body)}`,
         actionUrl: explicitActionUrl ?? '/timetable',
       };
     }
@@ -105,7 +131,7 @@ export function formatQueuedNotification(item: NotificationQueueRow): {
       return {
         title,
         body,
-        telegramText: `✅ *Flow Task Reminder*\n${title}\n${body}`,
+        telegramText: `✅ <b>Flow Task Reminder</b>\n<b>${escapeTelegramHtml(title)}</b>\n${escapeTelegramHtml(body)}`,
         actionUrl: explicitActionUrl ?? '/tasks',
       };
     }
@@ -115,7 +141,7 @@ export function formatQueuedNotification(item: NotificationQueueRow): {
       return {
         title,
         body,
-        telegramText: `📘 *Study Exam Countdown*\n${title}\n${body}`,
+        telegramText: `📘 <b>Study Exam Countdown</b>\n<b>${escapeTelegramHtml(title)}</b>\n${escapeTelegramHtml(body)}`,
         actionUrl: explicitActionUrl ?? '/countdown',
       };
     }
@@ -126,7 +152,7 @@ export function formatQueuedNotification(item: NotificationQueueRow): {
       return {
         title,
         body,
-        telegramText: `☀️ *Good Morning from The ANTs*\n${body}`,
+        telegramText: `☀️ <b>Good Morning from The ANTs</b>\n${escapeTelegramHtml(body)}`,
         actionUrl: explicitActionUrl ?? '/tasks',
       };
     }
@@ -136,20 +162,20 @@ export function formatQueuedNotification(item: NotificationQueueRow): {
       return {
         title,
         body,
-        telegramText: `🎓 *ANTs Tutor Inquiry*\n${body}`,
+        telegramText: `🎓 <b>ANTs Tutor Inquiry</b>\n${escapeTelegramHtml(body)}`,
         actionUrl: explicitActionUrl ?? '/settings',
       };
     }
     case 'test_ping':
     default: {
-      const title = explicitTitle ?? '@TheANTsFlowBot Test Ping';
+      const title = explicitTitle ?? `@${cleanBot} Test Ping`;
       const body =
         explicitMessage ??
         'Your Telegram alert bridge and 5-minute Cloudflare Worker Cron notifications are active.';
       return {
         title,
         body,
-        telegramText: `🐜 *The ANTs Flow Bot*\n${body}`,
+        telegramText: `🐜 <b>The ANTs Flow Bot</b> (<code>@${escapeTelegramHtml(cleanBot)}</code>)\n${escapeTelegramHtml(body)}`,
         actionUrl: explicitActionUrl ?? '/settings#telegram',
       };
     }
@@ -169,7 +195,7 @@ export async function sendTelegramBotMessage(
     body: JSON.stringify({
       chat_id: chatId,
       text,
-      parse_mode: 'Markdown',
+      parse_mode: 'HTML',
       disable_web_page_preview: true,
     }),
   });
@@ -254,7 +280,7 @@ export async function processNotificationQueueItem(
     };
   }
 
-  const formatted = formatQueuedNotification(item);
+  const formatted = formatQueuedNotification(item, env.TELEGRAM_BOT_USERNAME);
   const nextAttempts = item.attempts + 1;
   let simulated = false;
 
@@ -316,6 +342,289 @@ export async function processNotificationQueueItem(
   };
 }
 
+function formatMinutesHhMm(minutes: number): string {
+  const hrs = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+function parseDigestTimeMinutes(digestTime: string): number {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(digestTime.trim());
+  if (!match) return 7 * 60;
+  const hh = Number.parseInt(match[1] ?? '7', 10);
+  const mm = Number.parseInt(match[2] ?? '0', 10);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return 7 * 60;
+  }
+  return hh * 60 + mm;
+}
+
+/**
+ * Ensures every active recurring timetable block with Telegram enabled has a pending
+ * future occurrence queued in the user's local timezone.
+ */
+export async function enqueueRecurringTimetableReminders(
+  db: AntsDatabase,
+  nowDate: Date
+): Promise<number> {
+  const timestamp = nowDate.toISOString();
+  const [recurringBlocks, pendingQueueRows, linkedProfiles] = await Promise.all([
+    db
+      .select()
+      .from(timetableEvents)
+      .where(
+        and(
+          eq(timetableEvents.telegramEnabled, true),
+          eq(timetableEvents.completed, false),
+          ne(timetableEvents.recurrence, 'none')
+        )
+      ),
+    db
+      .select({
+        userId: notificationQueue.userId,
+        sourceId: notificationQueue.sourceId,
+      })
+      .from(notificationQueue)
+      .where(
+        and(
+          eq(notificationQueue.sourceType, 'timetable_block'),
+          eq(notificationQueue.status, 'pending')
+        )
+      ),
+    db
+      .select({
+        userId: profiles.userId,
+        timezone: profiles.timezone,
+        telegramChatId: profiles.telegramChatId,
+      })
+      .from(profiles)
+      .where(isNotNull(profiles.telegramChatId)),
+  ]);
+
+  const profileByUser = new Map<string, { timezone: string; telegramChatId: string }>();
+  for (const p of linkedProfiles) {
+    const chatId = p.telegramChatId?.trim();
+    if (chatId) {
+      profileByUser.set(p.userId, {
+        timezone: extractIanaTimezone(p.timezone),
+        telegramChatId: chatId,
+      });
+    }
+  }
+
+  const pendingKeys = new Set(
+    pendingQueueRows.map((row) => `${row.userId}:${row.sourceId ?? ''}`)
+  );
+
+  let enqueuedCount = 0;
+  for (const block of recurringBlocks) {
+    const profileInfo = profileByUser.get(block.userId);
+    if (!profileInfo) continue;
+    if (pendingKeys.has(`${block.userId}:${block.id}`)) continue;
+
+    const leadMinutes =
+      block.telegramLeadMinutes === 0 ||
+      block.telegramLeadMinutes === 5 ||
+      block.telegramLeadMinutes === 10 ||
+      block.telegramLeadMinutes === 15 ||
+      block.telegramLeadMinutes === 30
+        ? block.telegramLeadMinutes
+        : 10;
+
+    const nextDateIso = computeNextRecurrenceDateIso({
+      baseDateIso: block.dateIso,
+      recurrence: block.recurrence,
+      nowDate,
+      timezone: profileInfo.timezone,
+      startMinutes: block.startMinutes,
+      leadMinutes,
+      strictAfterNow: true,
+    });
+    if (!nextDateIso) continue;
+
+    const scheduledForIso = zonedLocalDateTimeToUtcIso(
+      nextDateIso,
+      block.startMinutes - leadMinutes,
+      profileInfo.timezone
+    );
+    const timeRange = `${formatMinutesHhMm(block.startMinutes)}–${formatMinutesHhMm(
+      block.endMinutes
+    )}`;
+    const body = block.telegramNote?.trim()
+      ? `${nextDateIso} ${timeRange} · ${block.telegramNote.trim()}`
+      : `Scheduled block starts in ${leadMinutes}m (${nextDateIso} ${timeRange}).`;
+
+    await db.insert(notificationQueue).values({
+      id: generateEntityId('nq'),
+      userId: block.userId,
+      channel: 'telegram',
+      telegramChatId: profileInfo.telegramChatId,
+      sourceType: 'timetable_block',
+      sourceId: block.id,
+      payloadJson: {
+        title: `Upcoming: ${block.title}`,
+        body,
+        deepLinkUrl: '/timetable',
+        dateIso: nextDateIso,
+        occurrenceDateIso: nextDateIso,
+        recurrence: block.recurrence,
+        timezone: profileInfo.timezone,
+        startMinutes: block.startMinutes,
+        endMinutes: block.endMinutes,
+        leadMinutes,
+      },
+      scheduledForIso,
+      status: 'pending',
+      attempts: 0,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    pendingKeys.add(`${block.userId}:${block.id}`);
+    enqueuedCount += 1;
+  }
+
+  return enqueuedCount;
+}
+
+/**
+ * Enqueues a Morning Daily Brief for linked Telegram users whose local clock matches `digestTime`.
+ */
+export async function enqueueDueDailyDigests(
+  db: AntsDatabase,
+  nowDate: Date
+): Promise<number> {
+  const timestamp = nowDate.toISOString();
+  const [digestPrefs, linkedProfiles, existingDigests] = await Promise.all([
+    db
+      .select()
+      .from(notificationPreferences)
+      .where(eq(notificationPreferences.dailyMorningDigest, true)),
+    db
+      .select({
+        userId: profiles.userId,
+        timezone: profiles.timezone,
+        telegramChatId: profiles.telegramChatId,
+      })
+      .from(profiles)
+      .where(isNotNull(profiles.telegramChatId)),
+    db
+      .select({
+        userId: notificationQueue.userId,
+        sourceId: notificationQueue.sourceId,
+      })
+      .from(notificationQueue)
+      .where(eq(notificationQueue.sourceType, 'daily_digest')),
+  ]);
+
+  const profileByUser = new Map<string, { timezone: string; telegramChatId: string }>();
+  for (const p of linkedProfiles) {
+    const chatId = p.telegramChatId?.trim();
+    if (chatId) {
+      profileByUser.set(p.userId, {
+        timezone: extractIanaTimezone(p.timezone),
+        telegramChatId: chatId,
+      });
+    }
+  }
+
+  const existingDigestKeys = new Set(
+    existingDigests.map((row) => `${row.userId}:${row.sourceId ?? ''}`)
+  );
+
+  let enqueuedCount = 0;
+  for (const pref of digestPrefs) {
+    const profileInfo = profileByUser.get(pref.userId);
+    if (!profileInfo) continue;
+
+    const local = getLocalDateParts(nowDate, profileInfo.timezone);
+    const digestMinutes = parseDigestTimeMinutes(pref.digestTime);
+    if (
+      local.minutesFromMidnight < digestMinutes ||
+      local.minutesFromMidnight > digestMinutes + 15
+    ) {
+      continue;
+    }
+
+    const digestSourceId = `digest:${pref.userId}:${local.dateIso}`;
+    if (existingDigestKeys.has(`${pref.userId}:${digestSourceId}`)) {
+      continue;
+    }
+
+    const [openTasks, userBlocks] = await Promise.all([
+      db
+        .select({
+          title: tasks.title,
+          priority: tasks.priority,
+          inTodayFocus: tasks.inTodayFocus,
+          dueDateIso: tasks.dueDateIso,
+        })
+        .from(tasks)
+        .where(and(eq(tasks.userId, pref.userId), eq(tasks.done, false)))
+        .orderBy(asc(tasks.priority))
+        .limit(8),
+      db
+        .select({
+          title: timetableEvents.title,
+          dateIso: timetableEvents.dateIso,
+          startMinutes: timetableEvents.startMinutes,
+          recurrence: timetableEvents.recurrence,
+        })
+        .from(timetableEvents)
+        .where(
+          and(
+            eq(timetableEvents.userId, pref.userId),
+            eq(timetableEvents.completed, false)
+          )
+        )
+        .orderBy(asc(timetableEvents.startMinutes)),
+    ]);
+
+    const todayBlocks = userBlocks.filter(
+      (b) =>
+        b.dateIso === local.dateIso ||
+        b.recurrence === 'daily' ||
+        (b.recurrence === 'weekdays' && local.dayOfWeek >= 1 && local.dayOfWeek <= 5)
+    );
+    const topTasks = openTasks
+      .filter((t) => t.inTodayFocus || t.dueDateIso === local.dateIso || t.priority === 'P1')
+      .slice(0, 4);
+    const displayTasks = topTasks.length > 0 ? topTasks : openTasks.slice(0, 3);
+
+    const summaryLines: string[] = [`Date: ${local.dateIso} (${profileInfo.timezone})`];
+    if (displayTasks.length > 0) {
+      summaryLines.push(
+        `Top Tasks: ${displayTasks.map((t) => `[${t.priority}] ${t.title}`).join(' · ')}`
+      );
+    } else {
+      summaryLines.push('Top Tasks: Clear inbox — add priorities in Flow /tasks.');
+    }
+    summaryLines.push(`Scheduled Blocks Today: ${todayBlocks.length}`);
+
+    await db.insert(notificationQueue).values({
+      id: generateEntityId('nq'),
+      userId: pref.userId,
+      channel: 'telegram',
+      telegramChatId: profileInfo.telegramChatId,
+      sourceType: 'daily_digest',
+      sourceId: digestSourceId,
+      payloadJson: {
+        title: `Morning Daily Brief (${local.dateIso})`,
+        body: summaryLines.join('\n'),
+        actionUrl: '/tasks',
+      },
+      scheduledForIso: timestamp,
+      status: 'pending',
+      attempts: 0,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    existingDigestKeys.add(`${pref.userId}:${digestSourceId}`);
+    enqueuedCount += 1;
+  }
+
+  return enqueuedCount;
+}
+
 /**
  * Drains due `pending` rows from `notification_queue` on every 5-minute Cron tick.
  */
@@ -326,7 +635,11 @@ export async function processDueNotificationQueue(
 ): Promise<NotificationQueueBatchSummary> {
   const db = createDb(d1);
   const currentIso = options.nowIso ?? nowIso();
+  const nowDate = new Date(currentIso);
   const limit = options.limit ?? DEFAULT_CRON_BATCH_LIMIT;
+
+  await enqueueRecurringTimetableReminders(db, nowDate);
+  await enqueueDueDailyDigests(db, nowDate);
 
   const dueRows = await db
     .select()

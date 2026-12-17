@@ -22,6 +22,7 @@ import {
 } from '@ants/shared-types';
 import { generateEntityId } from '../auth/crypto';
 import {
+  escapeTelegramHtml,
   processNotificationQueueItem,
   sendTelegramBotMessage,
   type ProcessNotificationItemResult,
@@ -342,12 +343,13 @@ export async function sendTelegramTestPingForUser(
   const isLinked =
     profileRow.telegramStatus === 'connected' || profileRow.telegramStatus === 'linked';
   const chatId = profileRow.telegramChatId?.trim() ?? '';
+  const botUsername = resolveTelegramBotUsername(env);
 
   if (!isLinked || !chatId) {
     throw new TelegramServiceError(
       400,
       'TELEGRAM_NOT_LINKED',
-      'Connect your Telegram account via @TheANTsFlowBot /start before sending a test ping.'
+      `Connect your Telegram account via @${botUsername} /start before sending a test ping.`
     );
   }
 
@@ -366,7 +368,7 @@ export async function sendTelegramTestPingForUser(
     sourceType: 'test_ping',
     sourceId: queueId,
     payloadJson: {
-      title: '@TheANTsFlowBot Test Ping',
+      title: `@${botUsername} Test Ping`,
       message: messageText,
       leadMinutes,
     },
@@ -460,9 +462,12 @@ export async function handleTelegramWebhookUpdate(
     }
   };
 
+  const botUsername = resolveTelegramBotUsername(env);
+  const escapedBot = escapeTelegramHtml(botUsername);
+
   if (!parsed.code || !TELEGRAM_VERIFICATION_CODE_REGEX.test(parsed.code)) {
     const replySent = await replySafely(
-      '👋 Welcome to *@TheANTsFlowBot*! Open *Settings → Telegram Bot* in Flow or Study and tap *Generate /start Code* to get your `ANT-XXXX` link.'
+      `👋 Welcome to <b>@${escapedBot}</b>! Open <b>Settings → Telegram Bot</b> in Flow or Study and tap <b>Generate /start Code</b> to get your <code>ANT-XXXX</code> link.`
     );
     return { handled: false, linked: false, reason: 'missing_or_invalid_code', replySent };
   }
@@ -477,7 +482,7 @@ export async function handleTelegramWebhookUpdate(
   const profileRow = matchingProfiles[0];
   if (!profileRow) {
     const replySent = await replySafely(
-      `❌ Code \`${parsed.code}\` was not recognized. Generate a fresh code in *Settings → Telegram Bot*.`
+      `❌ Code <code>${escapeTelegramHtml(parsed.code)}</code> was not recognized. Generate a fresh code in <b>Settings → Telegram Bot</b>.`
     );
     return { handled: false, linked: false, reason: 'code_not_found', replySent };
   }
@@ -495,7 +500,7 @@ export async function handleTelegramWebhookUpdate(
       .where(eq(profiles.id, profileRow.id));
 
     const replySent = await replySafely(
-      `⏳ Code \`${parsed.code}\` expired (15m limit). Tap *New code* in Flow/Study Settings to link again.`
+      `⏳ Code <code>${escapeTelegramHtml(parsed.code)}</code> expired (15m limit). Tap <b>New code</b> in Flow/Study Settings to link again.`
     );
     return { handled: true, linked: false, reason: 'code_expired', replySent };
   }
@@ -523,7 +528,7 @@ export async function handleTelegramWebhookUpdate(
       userId: profileRow.userId,
       type: 'telegram_linked',
       title: 'Telegram Bot Connected',
-      body: `Linked ${capturedHandle} via @${resolveTelegramBotUsername(env)}. Your 5-minute Flow & Study alerts are active.`,
+      body: `Linked ${capturedHandle} via @${botUsername}. Your 5-minute Flow & Study alerts are active.`,
       actionUrl: '/settings#telegram',
       isRead: false,
       readAt: null,
@@ -532,7 +537,7 @@ export async function handleTelegramWebhookUpdate(
   ]);
 
   const replySent = await replySafely(
-    `✅ Linked *${capturedHandle}* to ANTs account \`@${profileRow.username}\`!\nYour 5-minute Flow timetable reminders and Study exam alerts are now active.`
+    `✅ Linked <b>${escapeTelegramHtml(capturedHandle)}</b> to ANTs account <code>@${escapeTelegramHtml(profileRow.username)}</code>!\nYour 5-minute Flow timetable reminders and Study exam alerts are now active.`
   );
 
   return {
@@ -543,5 +548,121 @@ export async function handleTelegramWebhookUpdate(
     telegramHandle: capturedHandle,
     telegramChatId: chatId,
     replySent,
+  };
+}
+
+export const EXPECTED_TELEGRAM_WEBHOOK_URL = 'https://api.the-ants.org/api/telegram/webhook';
+
+export interface TelegramWebhookInfoSummary {
+  botUsername: string;
+  expectedUrl: string;
+  url: string;
+  hasCustomCertificate: boolean;
+  pendingUpdateCount: number;
+  lastErrorDate: number | null;
+  lastErrorMessage: string | null;
+  webhookSecretConfigured: boolean;
+}
+
+export async function getTelegramWebhookInfo(
+  env: ApiBindings,
+  fetchImpl: typeof fetch = fetch
+): Promise<TelegramWebhookInfoSummary> {
+  const botToken = env.TELEGRAM_BOT_TOKEN?.trim() ?? '';
+  if (!botToken) {
+    throw new TelegramServiceError(
+      400,
+      'TELEGRAM_BOT_NOT_CONFIGURED',
+      'TELEGRAM_BOT_TOKEN secret is not configured on @ants/api.'
+    );
+  }
+
+  const response = await fetchImpl(`https://api.telegram.org/bot${botToken}/getWebhookInfo`, {
+    method: 'GET',
+  });
+  const payload = (await response.json().catch(() => null)) as {
+    ok?: boolean;
+    description?: string;
+    result?: {
+      url?: string;
+      has_custom_certificate?: boolean;
+      pending_update_count?: number;
+      last_error_date?: number;
+      last_error_message?: string;
+    };
+  } | null;
+
+  if (!response.ok || !payload?.ok || !payload.result) {
+    throw new TelegramServiceError(
+      500,
+      'TELEGRAM_API_ERROR',
+      payload?.description ?? `Telegram getWebhookInfo failed (${response.status}).`
+    );
+  }
+
+  return {
+    botUsername: resolveTelegramBotUsername(env),
+    expectedUrl: EXPECTED_TELEGRAM_WEBHOOK_URL,
+    url: payload.result.url ?? '',
+    hasCustomCertificate: Boolean(payload.result.has_custom_certificate),
+    pendingUpdateCount: payload.result.pending_update_count ?? 0,
+    lastErrorDate: payload.result.last_error_date ?? null,
+    lastErrorMessage: payload.result.last_error_message ?? null,
+    webhookSecretConfigured: Boolean(env.TELEGRAM_WEBHOOK_SECRET?.trim()),
+  };
+}
+
+export async function registerTelegramWebhook(
+  env: ApiBindings,
+  fetchImpl: typeof fetch = fetch
+): Promise<{
+  ok: boolean;
+  url: string;
+  botUsername: string;
+  secretTokenSent: boolean;
+  description: string;
+}> {
+  const botToken = env.TELEGRAM_BOT_TOKEN?.trim() ?? '';
+  if (!botToken) {
+    throw new TelegramServiceError(
+      400,
+      'TELEGRAM_BOT_NOT_CONFIGURED',
+      'TELEGRAM_BOT_TOKEN secret is not configured on @ants/api.'
+    );
+  }
+
+  const webhookSecret = env.TELEGRAM_WEBHOOK_SECRET?.trim() ?? '';
+  const body: Record<string, unknown> = {
+    url: EXPECTED_TELEGRAM_WEBHOOK_URL,
+    allowed_updates: ['message', 'edited_message'],
+  };
+  if (webhookSecret) {
+    body.secret_token = webhookSecret;
+  }
+
+  const response = await fetchImpl(`https://api.telegram.org/bot${botToken}/setWebhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const payload = (await response.json().catch(() => null)) as {
+    ok?: boolean;
+    description?: string;
+  } | null;
+
+  if (!response.ok || !payload?.ok) {
+    throw new TelegramServiceError(
+      500,
+      'TELEGRAM_API_ERROR',
+      payload?.description ?? `Telegram setWebhook failed (${response.status}).`
+    );
+  }
+
+  return {
+    ok: true,
+    url: EXPECTED_TELEGRAM_WEBHOOK_URL,
+    botUsername: resolveTelegramBotUsername(env),
+    secretTokenSent: Boolean(webhookSecret),
+    description: payload.description ?? 'Webhook was set',
   };
 }

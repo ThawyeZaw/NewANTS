@@ -46,7 +46,14 @@ export interface FlowShellViewProps {
   backgroundImageSrc?: string | null;
   user?: MockUserProfile | null;
   onUserMenuNavigate?: (path: string) => void;
+  onSignOut?: () => void;
   onOpenSettings?: () => void;
+  /** Suppress the prototype guest preview banner when container handles gating */
+  hideGuestBanner?: boolean;
+  /** Optional Organization homepage origin override */
+  orgUrl?: string;
+  /** Whether AppSwitcher uses local dev ports */
+  useLocalUrls?: boolean;
   /** Optional right-side header action (e.g. theme switcher) */
   headerActions?: React.ReactNode;
   /** Narrow centered layout for Pomodoro; wide layout for 24h Smart Timetable */
@@ -283,7 +290,11 @@ export function FlowShellView({
   backgroundImageSrc = null,
   user,
   onUserMenuNavigate,
+  onSignOut,
   onOpenSettings,
+  hideGuestBanner = false,
+  orgUrl,
+  useLocalUrls,
   headerActions,
   contentWidth = 'narrow',
   children,
@@ -291,9 +302,14 @@ export function FlowShellView({
   const mainWidth = contentWidth === 'wide' ? 'max-w-[1440px]' : 'max-w-5xl';
   const [sessionUser, setSessionUser] = useState<MockUserProfile | null>(null);
   const [sessionHydrated, setSessionHydrated] = useState(false);
+  const [detectedLocalHost, setDetectedLocalHost] = useState(false);
 
   useEffect(() => {
     registerPomodoroServiceWorker();
+    if (typeof window !== 'undefined') {
+      const host = window.location.hostname.toLowerCase();
+      setDetectedLocalHost(host === 'localhost' || host === '127.0.0.1');
+    }
     const syncSession = () => {
       const current = loadAuthSession();
       setSessionUser(current.status === 'authenticated' ? current.user : null);
@@ -320,6 +336,10 @@ export function FlowShellView({
           ? '/settings'
           : '/pomodoro';
 
+  const effectiveUseLocal = useLocalUrls ?? detectedLocalHost;
+  const resolvedOrgUrl =
+    orgUrl ?? (effectiveUseLocal ? 'http://localhost:3000' : 'https://the-ants.org');
+
   const handleSignIn = () => {
     window.location.href = `/login?redirect=${encodeURIComponent(currentSectionPath)}`;
   };
@@ -329,6 +349,7 @@ export function FlowShellView({
   };
 
   const handleSignOut = () => {
+    onSignOut?.();
     signOutEverywhere();
     setSessionUser(null);
   };
@@ -351,13 +372,14 @@ export function FlowShellView({
       return;
     }
     if (path === '/admin') {
-      window.location.href = 'http://localhost:3000/admin';
+      window.location.href = `${resolvedOrgUrl}/admin`;
       return;
     }
     window.location.href = path;
   };
 
   const showGuestPrototypeBanner =
+    !hideGuestBanner &&
     sessionHydrated &&
     effectiveUser === null &&
     (activeSection === 'timetable' || activeSection === 'tasks');
@@ -392,7 +414,7 @@ export function FlowShellView({
                     ? '/tasks'
                     : '/pomodoro'
               }
-              orgHref="http://localhost:3000"
+              orgHref={resolvedOrgUrl}
               className="[&>a:first-child_div>span:last-child]:hidden lg:[&>a:first-child_div>span:last-child]:block [&>a:not(:first-child)]:hidden xl:[&>a:not(:first-child)]:inline-flex"
             />
           </div>
@@ -431,7 +453,7 @@ export function FlowShellView({
                 <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
               </Link>
             )}
-            <AppSwitcher currentApp="flow" useLocalUrls />
+            <AppSwitcher currentApp="flow" useLocalUrls={effectiveUseLocal} />
             <UserMenuView
               user={effectiveUser}
               onSignIn={handleSignIn}

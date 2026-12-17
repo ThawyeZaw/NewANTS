@@ -124,6 +124,7 @@ export function mapAccountDtoToSharedProfile(dto: AccountProfileDto): SharedUser
     telegram: {
       status: dto.telegram.status === 'linked' ? 'connected' : dto.telegram.status,
       handle: dto.telegram.handle,
+      botUsername: dto.telegram.botUsername,
       verificationCode: dto.telegram.verificationCode ?? '',
       codeExpiresAt: dto.telegram.codeExpiresAt ?? undefined,
       linkedAt: dto.telegram.linkedAt ?? undefined,
@@ -200,10 +201,13 @@ export async function postTelegramTestPing(): Promise<void> {
     body: JSON.stringify({ dispatchImmediately: true }),
   });
   if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as {
+      error?: { code?: string; message?: string };
+    } | null;
     throw new StudyAccountApiError(
       response.status,
-      'TELEGRAM_PING_FAILED',
-      'Failed to send test ping.'
+      payload?.error?.code ?? 'TELEGRAM_PING_FAILED',
+      payload?.error?.message ?? 'Failed to send test ping.'
     );
   }
 }

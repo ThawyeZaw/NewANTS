@@ -13,6 +13,7 @@ import {
 } from '@ants/shared-types';
 import { createAccountRouter } from './account/routes';
 import { createAdminRouter } from './admin/routes';
+import { AuthMisconfiguredError } from './auth/crypto';
 import { createAuthRouter } from './auth/routes';
 import { createCalculatorRouter } from './calculator/routes';
 import { processDueNotificationQueue } from './cron/notification-runner';
@@ -40,8 +41,36 @@ export type { TelegramWebhookProcessResult } from './telegram/service';
 const API_VERSION = '0.1.0';
 const CRON_SCHEDULE = '*/5 * * * *' as const;
 
+const PRIVATE_NO_STORE_PREFIXES = [
+  '/api/auth',
+  '/api/flow',
+  '/api/account',
+  '/api/telegram',
+  '/api/admin',
+  '/api/study',
+];
+
 export function createApiApp() {
   const app = new Hono<{ Bindings: ApiBindings }>();
+
+  app.use('*', async (c, next) => {
+    await next();
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (c.req.url.startsWith('https://')) {
+      c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    const reqPath = c.req.path;
+    if (
+      PRIVATE_NO_STORE_PREFIXES.some(
+        (prefix) => reqPath === prefix || reqPath.startsWith(`${prefix}/`)
+      )
+    ) {
+      c.header('Cache-Control', 'no-store');
+    }
+  });
 
   app.use(
     '*',
@@ -66,6 +95,11 @@ export function createApiApp() {
       bindings: {
         d1: Boolean(env?.DB),
         r2: Boolean(env?.ASSETS),
+      },
+      secrets: {
+        authSecretConfigured: (env?.BETTER_AUTH_SECRET?.trim().length ?? 0) >= 16,
+        telegramBotConfigured: Boolean(env?.TELEGRAM_BOT_TOKEN?.trim()),
+        telegramWebhookSecretConfigured: Boolean(env?.TELEGRAM_WEBHOOK_SECRET?.trim()),
       },
       apps: [...ECOSYSTEM_APP_LIST],
     });
@@ -115,6 +149,16 @@ export function createApiApp() {
   });
 
   app.onError((err, c) => {
+    if (err instanceof AuthMisconfiguredError) {
+      const payload = ApiErrorResponseSchema.parse({
+        ok: false,
+        error: {
+          code: 'AUTH_MISCONFIGURED',
+          message: err.message,
+        },
+      });
+      return c.json(payload, 503);
+    }
     const status = err instanceof HTTPException ? err.status : 500;
     const payload = ApiErrorResponseSchema.parse({
       ok: false,

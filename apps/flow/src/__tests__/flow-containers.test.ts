@@ -188,6 +188,7 @@ describe('@ants/flow [THAW-3.1]–[THAW-3.4] D1 API Mappers', () => {
 
     const shared = mapAccountDtoToSharedProfile(dto);
     expect(shared.telegram.status).toBe('connected');
+    expect(shared.telegram.botUsername).toBe('TheANTsFlowBot');
     expect(shared.tutorSchedule.Sat[10]).toBe('available');
 
     const update = mapSharedProfileToUpdateInput(shared);

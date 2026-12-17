@@ -47,13 +47,41 @@ export function AppSwitcher({
   currentApp = 'org',
   apps = MOCK_ECOSYSTEM_APPS,
   shortcuts = MOCK_ECOSYSTEM_SHORTCUTS,
-  useLocalUrls = false,
+  useLocalUrls,
   defaultOpen = false,
   onSelectApp,
   className,
 }: AppSwitcherProps) {
   const [open, setOpen] = useState(defaultOpen);
+  const [detectedLocal, setDetectedLocal] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (useLocalUrls !== undefined || typeof window === 'undefined') return;
+    const host = window.location.hostname.toLowerCase();
+    setDetectedLocal(host === 'localhost' || host === '127.0.0.1');
+  }, [useLocalUrls]);
+
+  const effectiveUseLocal = useLocalUrls ?? detectedLocal;
+
+  const orgOrigin =
+    apps.find((a) => a.id === 'org')?.[effectiveUseLocal ? 'localUrl' : 'prodUrl'] ??
+    (effectiveUseLocal ? 'http://localhost:3000' : 'https://the-ants.org');
+  const flowOrigin =
+    apps.find((a) => a.id === 'flow')?.[effectiveUseLocal ? 'localUrl' : 'prodUrl'] ??
+    (effectiveUseLocal ? 'http://localhost:3002' : 'https://flow.the-ants.org');
+
+  const resolveShortcutHref = (item: EcosystemQuickShortcut): string => {
+    if (item.id === 'calculator') {
+      return currentApp === 'org' || currentApp === 'study'
+        ? '/calculator'
+        : `${orgOrigin}/calculator`;
+    }
+    if (item.id === 'pomodoro') {
+      return currentApp === 'flow' ? '/pomodoro' : `${flowOrigin}/pomodoro`;
+    }
+    return item.href;
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -119,7 +147,7 @@ export function AppSwitcher({
           <div className="mt-3 space-y-2">
             {apps.map((app) => {
               const isCurrent = app.id === currentApp;
-              const targetHref = useLocalUrls ? app.localUrl : app.prodUrl;
+              const targetHref = effectiveUseLocal ? app.localUrl : app.prodUrl;
 
               return (
                 <a
@@ -188,7 +216,7 @@ export function AppSwitcher({
                 {shortcuts.map((item) => (
                   <a
                     key={item.id}
-                    href={item.href}
+                    href={resolveShortcutHref(item)}
                     className="flex items-center justify-between rounded-lg border border-border bg-surface-inset/60 px-2.5 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border-hover hover:bg-surface-card"
                   >
                     <span className="inline-flex items-center gap-1.5 truncate">

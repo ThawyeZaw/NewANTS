@@ -11,7 +11,11 @@ import {
   TelegramStatusDtoSchema,
 } from '@ants/shared-types';
 import { BETTER_AUTH_SESSION_COOKIE_NAME } from '../auth/cookies';
-import { processDueNotificationQueue } from '../cron/notification-runner';
+import {
+  formatQueuedNotification,
+  processDueNotificationQueue,
+} from '../cron/notification-runner';
+import { zonedLocalDateTimeToUtcIso } from '../cron/timezone';
 import { createApiApp, runScheduledTick, type ApiBindings } from '../index';
 import { sanitizeStorageKey, StorageServiceError } from '../storage/service';
 import { sendTelegramTestPingForUser } from '../telegram/service';
@@ -1005,5 +1009,111 @@ describe('@ants/api — Telegram Bot Webhook, Linking & 5-Min Cron [THAW-1.6]', 
     expect(failedRow.status).toBe('failed');
     expect(failedRow.attempts).toBe(3);
     expect(failedRow.last_error).toContain('Bad Gateway from Telegram');
+  });
+
+  it('escapes HTML safely in Telegram payloads, schedules timezone-aware recurring blocks & daily digests, and gates webhook diagnostics to admins', async () => {
+    const { d1, sqlite } = createInMemoryD1Database();
+    const api = createApiApp();
+    const env: ApiBindings = {
+      DB: d1,
+      COOKIE_DOMAIN: 'localhost',
+      BETTER_AUTH_SECRET: 'cron-tz-html-test-secret-0123456789',
+      TELEGRAM_BOT_TOKEN: '123456:TEST_BOT_TOKEN',
+      TELEGRAM_BOT_USERNAME: 'TheANTsFlowBot',
+      TELEGRAM_WEBHOOK_SECRET: 'hook_secret_123',
+    };
+
+    // Verify Yangon (+06:30) UTC conversion (07:00 Yangon == 00:30Z)
+    expect(zonedLocalDateTimeToUtcIso('2026-12-09', 420, 'Asia/Yangon (UTC+06:30)')).toBe(
+      '2026-12-09T00:30:00.000Z'
+    );
+    // Midnight rollover: 00:05 local minus 15m lead = previous day 23:50 Yangon (17:20Z)
+    expect(zonedLocalDateTimeToUtcIso('2026-12-09', -10, 'Asia/Yangon')).toBe(
+      '2026-12-08T17:20:00.000Z'
+    );
+
+    // HTML escaping protects usernames with underscores & < > &
+    const formatted = formatQueuedNotification(
+      {
+        id: 'nq_html',
+        userId: 'usr_1',
+        channel: 'telegram',
+        telegramChatId: '123',
+        sourceType: 'timetable_block',
+        sourceId: 'blk_1',
+        payloadJson: {
+          title: 'Bio <Lab> & @user_name',
+          body: 'Bring A* & <notes>',
+        },
+        scheduledForIso: '2026-12-09T00:30:00.000Z',
+        status: 'pending',
+        attempts: 0,
+        lastError: null,
+        sentAtIso: null,
+        createdAt: '2026-12-09T00:00:00.000Z',
+        updatedAt: '2026-12-09T00:00:00.000Z',
+      },
+      'TheANTsFlowBot'
+    );
+    expect(formatted.telegramText).toContain('<b>Bio &lt;Lab&gt; &amp; @user_name</b>');
+    expect(formatted.telegramText).toContain('Bring A* &amp; &lt;notes&gt;');
+
+    const student = await signUpTestUser(api, env, {
+      name: 'Yangon Scholar',
+      email: 'yangon@the-ants.org',
+      username: 'yangon_scholar',
+    });
+
+    // Link Telegram & enable daily morning digest at 07:00 Asia/Yangon
+    sqlite
+      .prepare(
+        `UPDATE profiles SET telegram_status = 'connected', telegram_chat_id = '999000111', telegram_handle = '@yangon_tg', timezone = 'Asia/Yangon' WHERE user_id = ?`
+      )
+      .run(student.bundle.user.id);
+    sqlite
+      .prepare(
+        `UPDATE notification_preferences SET daily_morning_digest = 1, digest_time = '07:00' WHERE user_id = ?`
+      )
+      .run(student.bundle.user.id);
+
+    // Insert a recurring daily block at 09:00 Yangon (02:30Z) with 10m lead (02:20Z)
+    sqlite
+      .prepare(
+        `INSERT INTO timetable_events (id, user_id, title, date_iso, start_minutes, end_minutes, category, recurrence, telegram_enabled, telegram_lead_minutes, completed, locked, created_at, updated_at)
+         VALUES ('blk_daily_1', ?, 'Morning Pure Maths', '2026-12-08', 540, 600, 'study', 'daily', 1, 10, 0, 0, '2026-12-08T00:00:00Z', '2026-12-08T00:00:00Z')`
+      )
+      .run(student.bundle.user.id);
+
+    const sentPayloads: Array<{ parse_mode?: string; text?: string }> = [];
+    const okFetch: typeof fetch = async (_input, init) => {
+      sentPayloads.push(JSON.parse(String(init?.body ?? '{}')) as { parse_mode?: string; text?: string });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 101 } }), { status: 200 });
+    };
+
+    // Tick at 2026-12-09T00:35:00Z == 07:05 Asia/Yangon -> triggers Daily Digest + enqueues next recurring block for 2026-12-09 02:20Z
+    const cronSummary = await processDueNotificationQueue(d1, env, {
+      nowIso: '2026-12-09T00:35:00.000Z',
+      fetchImpl: okFetch,
+    });
+    expect(cronSummary.sentCount).toBe(1);
+    expect(sentPayloads[0]?.parse_mode).toBe('HTML');
+    expect(sentPayloads[0]?.text).toContain('Good Morning from The ANTs');
+
+    const recurringQueued = sqlite
+      .prepare(
+        `SELECT scheduled_for_iso, status FROM notification_queue WHERE user_id = ? AND source_type = 'timetable_block' AND source_id = 'blk_daily_1'`
+      )
+      .all(student.bundle.user.id) as Array<{ scheduled_for_iso: string; status: string }>;
+    expect(recurringQueued).toHaveLength(1);
+    expect(recurringQueued[0]?.status).toBe('pending');
+    expect(recurringQueued[0]?.scheduled_for_iso).toBe('2026-12-09T02:20:00.000Z');
+
+    // Admin gating on /api/telegram/webhook-info
+    const forbiddenInfo = await api.request(
+      'http://localhost:8787/api/telegram/webhook-info',
+      { headers: { Cookie: student.cookieHeader } },
+      env
+    );
+    expect(forbiddenInfo.status).toBe(403);
   });
 });

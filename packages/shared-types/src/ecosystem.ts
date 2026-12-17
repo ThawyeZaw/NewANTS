@@ -105,6 +105,13 @@ export const ApiHealthResponseSchema = z.object({
     d1: z.boolean(),
     r2: z.boolean(),
   }),
+  secrets: z
+    .object({
+      authSecretConfigured: z.boolean(),
+      telegramBotConfigured: z.boolean(),
+      telegramWebhookSecretConfigured: z.boolean(),
+    })
+    .optional(),
   apps: z.array(EcosystemAppMetadataSchema),
 });
 

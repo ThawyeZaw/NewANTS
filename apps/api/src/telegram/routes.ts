@@ -4,6 +4,7 @@ import {
   TelegramPreferencesUpdateInputSchema,
   TelegramTestPingInputSchema,
   TelegramWebhookUpdateSchema,
+  hasAdminAccess,
 } from '@ants/shared-types';
 import {
   getD1Binding,
@@ -16,7 +17,9 @@ import type { ApiBindings } from '../types';
 import {
   TelegramServiceError,
   getTelegramStatusForUser,
+  getTelegramWebhookInfo,
   handleTelegramWebhookUpdate,
+  registerTelegramWebhook,
   sendTelegramTestPingForUser,
   startTelegramLinkForUser,
   unlinkTelegramForUser,
@@ -237,6 +240,46 @@ export function createTelegramRouter(): Hono<{ Bindings: ApiBindings }> {
         },
         200
       );
+    } catch (err) {
+      return handleTelegramError(c, err);
+    }
+  });
+
+  telegram.get('/webhook-info', async (c) => {
+    const authResult = await requireAuthenticatedSession(c);
+    if (authResult instanceof Response) return authResult;
+    if (!hasAdminAccess(authResult.session.user.roles)) {
+      return jsonApiError(
+        c,
+        403,
+        'FORBIDDEN',
+        'Admin role is required to inspect Telegram webhook diagnostics.'
+      );
+    }
+
+    try {
+      const info = await getTelegramWebhookInfo(c.env ?? {});
+      return c.json({ ok: true as const, data: info }, 200);
+    } catch (err) {
+      return handleTelegramError(c, err);
+    }
+  });
+
+  telegram.post('/webhook/register', async (c) => {
+    const authResult = await requireAuthenticatedSession(c);
+    if (authResult instanceof Response) return authResult;
+    if (!hasAdminAccess(authResult.session.user.roles)) {
+      return jsonApiError(
+        c,
+        403,
+        'FORBIDDEN',
+        'Admin role is required to register the Telegram webhook.'
+      );
+    }
+
+    try {
+      const result = await registerTelegramWebhook(c.env ?? {});
+      return c.json({ ok: true as const, data: result }, 200);
     } catch (err) {
       return handleTelegramError(c, err);
     }

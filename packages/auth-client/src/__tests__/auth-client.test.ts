@@ -342,8 +342,11 @@ describe('@ants/auth-client — Roles, Access Matrix, Hooks & AuthGuard SSR [THA
 
     // Access Matrix checks
     expect(getEcosystemRouteRequirement('org', '/calculator').requireAuth).toBe(false);
+    expect(getEcosystemRouteRequirement('flow', '/').guestAccess).toBe('guest-usable');
     expect(getEcosystemRouteRequirement('flow', '/pomodoro').requireAuth).toBe(false);
-    expect(getEcosystemRouteRequirement('flow', '/timetable').previewOnlyForGuests).toBe(true);
+    expect(getEcosystemRouteRequirement('flow', '/tasks').requireAuth).toBe(true);
+    expect(getEcosystemRouteRequirement('flow', '/timetable').requireAuth).toBe(true);
+    expect(getEcosystemRouteRequirement('flow', '/timetable').guestAccess).toBe('login-gate');
     expect(getEcosystemRouteRequirement('flow', '/settings').requireAuth).toBe(true);
     expect(getEcosystemRouteRequirement('study', '/calculator').requireAuth).toBe(false);
     expect(getEcosystemRouteRequirement('study', '/past-papers').requireAuth).toBe(true);

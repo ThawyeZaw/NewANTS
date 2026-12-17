@@ -277,11 +277,13 @@ describe('@ants/api — Flow Productivity API (`/api/flow/*`, [THAW-3.1]–[THAW
     expect(createdBlock.telegramEnabled).toBe(true);
 
     const queuedBefore = sqlite
-      .prepare("SELECT status, source_type FROM notification_queue WHERE user_id = ? AND source_id = 'blk_calc_1'")
-      .all(bundle.user.id) as Array<{ status: string; source_type: string }>;
+      .prepare("SELECT status, source_type, scheduled_for_iso FROM notification_queue WHERE user_id = ? AND source_id = 'blk_calc_1'")
+      .all(bundle.user.id) as Array<{ status: string; source_type: string; scheduled_for_iso: string }>;
     expect(queuedBefore).toHaveLength(1);
     expect(queuedBefore[0]?.status).toBe('pending');
     expect(queuedBefore[0]?.source_type).toBe('timetable_block');
+    // Default Asia/Yangon (+06:30): 09:00 local minus 10m lead = 08:50 Yangon = 02:20:00Z
+    expect(queuedBefore[0]?.scheduled_for_iso).toBe('2026-11-26T02:20:00.000Z');
 
     // Sync Tasks with linkedBlockId + done=true -> updates timetable_events.completed = true
     const syncTasksRes = await api.request(

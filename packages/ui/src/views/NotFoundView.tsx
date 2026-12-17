@@ -58,7 +58,7 @@ export function NotFoundView({
   primaryHref,
   primaryLabel,
   quickLinks = [],
-  useLocalUrls = true,
+  useLocalUrls,
   className,
 }: NotFoundViewProps) {
   const defaults = DEFAULT_PRIMARY_HREFS[app];

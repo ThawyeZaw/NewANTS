@@ -1,5 +1,6 @@
-const CACHE_NAME = 'ants-flow-pwa-v9';
+const CACHE_NAME = 'ants-flow-pwa-v10';
 const PRECACHE_URLS = [
+  '/pomodoro',
   '/manifest.webmanifest',
   '/icons/icon.svg',
   '/scenes/rainy-study.jpg',
@@ -36,9 +37,15 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (
     url.pathname.startsWith('/_next/webpack-hmr') ||
+    url.pathname === '/api' ||
     url.pathname.startsWith('/api/') ||
-    url.pathname === '/login' ||
-    url.pathname === '/signup'
+    url.pathname.startsWith('/login') ||
+    url.pathname.startsWith('/signup') ||
+    url.pathname.startsWith('/tasks') ||
+    url.pathname.startsWith('/timetable') ||
+    url.pathname.startsWith('/settings') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/%40')
   ) {
     return;
   }

@@ -6,12 +6,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   Loader2,
-  RefreshCw,
-  Send,
 } from 'lucide-react';
 import {
   AccountSettingsView,
-  Button,
   Card,
   CardContent,
   WorkspaceAuthGateView,
@@ -51,6 +48,8 @@ export function StudySettingsContainer() {
   );
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [refreshingTelegram, setRefreshingTelegram] = useState(false);
+  const [sendingPing, setSendingPing] = useState(false);
   const [banner, setBanner] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   const prevProfileRef = useRef<SharedUserProfileData | null>(null);
@@ -98,23 +97,70 @@ export function StudySettingsContainer() {
     };
   }, []);
 
-  const applyTelegramDto = (
-    current: SharedUserProfileData,
-    tg: Awaited<ReturnType<typeof fetchTelegramStatus>>
-  ): SharedUserProfileData => ({
-    ...current,
-    telegram: {
-      status: tg.status === 'linked' ? 'connected' : tg.status,
-      handle: tg.handle,
-      verificationCode: tg.verificationCode ?? '',
-      codeExpiresAt: tg.codeExpiresAt ?? undefined,
-      linkedAt: tg.linkedAt ?? undefined,
-      preferences: {
-        ...tg.preferences,
-        defaultLeadMinutes: tg.preferences.defaultLeadMinutes as TelegramLeadMinutes,
+  const applyTelegramDto = useCallback(
+    (
+      current: SharedUserProfileData,
+      tg: Awaited<ReturnType<typeof fetchTelegramStatus>>
+    ): SharedUserProfileData => ({
+      ...current,
+      telegram: {
+        status: tg.status === 'linked' ? 'connected' : tg.status,
+        handle: tg.handle,
+        botUsername: tg.botUsername,
+        verificationCode: tg.verificationCode ?? '',
+        codeExpiresAt: tg.codeExpiresAt ?? undefined,
+        linkedAt: tg.linkedAt ?? undefined,
+        preferences: {
+          ...tg.preferences,
+          defaultLeadMinutes: tg.preferences.defaultLeadMinutes as TelegramLeadMinutes,
+        },
       },
-    },
-  });
+    }),
+    []
+  );
+
+  // Poll Telegram webhook completion every 5s while pending (max 36 polls / 3 minutes)
+  const telegramStatus = profile?.telegram.status;
+  useEffect(() => {
+    if (!isAuthenticated || telegramStatus !== 'pending') return;
+    let cancelled = false;
+    let attempts = 0;
+
+    const intervalId = window.setInterval(() => {
+      attempts += 1;
+      if (attempts > 36) {
+        window.clearInterval(intervalId);
+        return;
+      }
+      void fetchTelegramStatus()
+        .then((tg) => {
+          if (cancelled) return;
+          const mappedStatus = tg.status === 'linked' ? 'connected' : tg.status;
+          if (mappedStatus !== 'pending') {
+            setProfile((curr) => {
+              if (!curr) return curr;
+              const updated = applyTelegramDto(curr, tg);
+              prevProfileRef.current = updated;
+              return updated;
+            });
+            setHydrationKey((k) => k + 1);
+            if (mappedStatus === 'connected') {
+              setBanner({
+                kind: 'success',
+                text: `Telegram connected as ${tg.handle || 'verified account'}!`,
+              });
+              void refresh();
+            }
+          }
+        })
+        .catch(() => {});
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [isAuthenticated, telegramStatus, applyTelegramDto, refresh]);
 
   const handleProfileChange = (nextProfile: SharedUserProfileData) => {
     const prev = prevProfileRef.current;
@@ -218,6 +264,7 @@ export function StudySettingsContainer() {
   };
 
   const handleRefreshTelegramStatus = async () => {
+    setRefreshingTelegram(true);
     try {
       const tg = await fetchTelegramStatus();
       setProfile((curr) => {
@@ -234,15 +281,21 @@ export function StudySettingsContainer() {
             ? `Telegram linked as ${tg.handle || 'verified account'}.`
             : `Telegram status synced (${tg.status}).`,
       });
+      if (tg.status === 'linked' || tg.status === 'connected') {
+        void refresh();
+      }
     } catch (err) {
       setBanner({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Unable to refresh Telegram status.',
       });
+    } finally {
+      setRefreshingTelegram(false);
     }
   };
 
   const handleSendTestPing = async () => {
+    setSendingPing(true);
     try {
       await postTelegramTestPing();
       setBanner({ kind: 'success', text: 'Sent live Telegram test ping from @ants/api.' });
@@ -251,6 +304,8 @@ export function StudySettingsContainer() {
         kind: 'error',
         text: err instanceof Error ? err.message : 'Unable to send Telegram test ping.',
       });
+    } finally {
+      setSendingPing(false);
     }
   };
 
@@ -297,6 +352,8 @@ export function StudySettingsContainer() {
           onSignIn={() => router.push('/login?redirect=%2Fsettings')}
           onSignUp={() => router.push('/signup?redirect=%2Fsettings')}
           onNavigate={handleNavigate}
+          flowUrl={buildCrossSubdomainAppUrl('flow', '')}
+          studyUrl={buildCrossSubdomainAppUrl('study', '')}
         />
       ) : (
         <div className="space-y-4">
@@ -326,33 +383,17 @@ export function StudySettingsContainer() {
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void handleRefreshTelegramStatus()}
-                leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-              >
-                Refresh Telegram Status
-              </Button>
-              {profile.telegram.status === 'connected' && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void handleSendTestPing()}
-                  leftIcon={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
-                >
-                  Send Live Test Ping
-                </Button>
-              )}
-            </div>
           </div>
 
           <AccountSettingsView
             key={hydrationKey}
             profile={profile}
-            availablePersonas={[profile]}
+            liveMode
             takenUsernames={[]}
+            onRefreshTelegramStatus={handleRefreshTelegramStatus}
+            onSendTelegramTestPing={handleSendTestPing}
+            isRefreshingTelegram={refreshingTelegram}
+            isSendingTelegramPing={sendingPing}
             onChange={handleProfileChange}
             onNavigate={handleNavigate}
           />

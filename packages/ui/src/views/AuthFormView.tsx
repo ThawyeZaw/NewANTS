@@ -102,6 +102,10 @@ export interface AuthFormViewProps {
   demoPersonas?: readonly AuthDemoPersonaOption[];
   /** Whether to show the 1-click Demo Persona bar (default: true) */
   showDemoPersonas?: boolean;
+  /** Whether to show OAuth social buttons (default: true; hide in prod when OAuth keys aren't configured) */
+  showSocialAuth?: boolean;
+  /** Whether to show the inline password reset drawer (default: true; hide when SMTP reset isn't active) */
+  showPasswordReset?: boolean;
   /** Hide internal BrandHeaderBadge when rendered inside AuthStudioView */
   hideBrandHeader?: boolean;
   /** Loading state from auth container */
@@ -159,6 +163,8 @@ export function AuthFormView({
   existingUsernames,
   demoPersonas = DEFAULT_AUTH_DEMO_PERSONAS,
   showDemoPersonas = true,
+  showSocialAuth = true,
+  showPasswordReset = true,
   hideBrandHeader = false,
   isLoading = false,
   error = null,
@@ -426,34 +432,38 @@ export function AuthFormView({
         )}
 
         {/* OAuth Social Buttons */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            leftIcon={<GoogleMarkSvg />}
-            onClick={() => handleSocialClick('google')}
-          >
-            Google
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            leftIcon={<GitHubMarkSvg />}
-            onClick={() => handleSocialClick('github')}
-          >
-            GitHub
-          </Button>
-        </div>
+        {showSocialAuth && (
+          <>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={<GoogleMarkSvg />}
+                onClick={() => handleSocialClick('google')}
+              >
+                Google
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={<GitHubMarkSvg />}
+                onClick={() => handleSocialClick('github')}
+              >
+                GitHub
+              </Button>
+            </div>
 
-        <div className="relative flex items-center py-0.5">
-          <div className="grow border-t border-border-subtle" />
-          <span className="mx-3 shrink-0 text-xs font-medium text-foreground-muted">
-            or continue with credentials
-          </span>
-          <div className="grow border-t border-border-subtle" />
-        </div>
+            <div className="relative flex items-center py-0.5">
+              <div className="grow border-t border-border-subtle" />
+              <span className="mx-3 shrink-0 text-xs font-medium text-foreground-muted">
+                or continue with credentials
+              </span>
+              <div className="grow border-t border-border-subtle" />
+            </div>
+          </>
+        )}
 
         {error && (
           <div
@@ -659,7 +669,7 @@ export function AuthFormView({
               onCheckedChange={setRememberMe}
               label="Keep session active across .the-ants.org"
             />
-            {activeMode === 'login' && (
+            {activeMode === 'login' && showPasswordReset && (
               <button
                 type="button"
                 onClick={() => {
@@ -674,7 +684,7 @@ export function AuthFormView({
           </div>
 
           {/* Inline Password Recovery Drawer (Login Mode) */}
-          {activeMode === 'login' && (
+          {activeMode === 'login' && showPasswordReset && (
             <div
               data-open={resetPanelOpen ? 'true' : 'false'}
               className="ants-accordion"

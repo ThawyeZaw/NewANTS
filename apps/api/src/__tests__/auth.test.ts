@@ -659,4 +659,177 @@ describe('@ants/api — Better Auth Drizzle D1 & Cross-Subdomain SSO [THAW-1.5]'
     const err = ApiErrorResponseSchema.parse(await res.json());
     expect(err.error.code).toBe('SERVICE_UNAVAILABLE');
   });
+
+  it('fails closed with 503 AUTH_MISCONFIGURED when ENVIRONMENT is production and BETTER_AUTH_SECRET is missing', async () => {
+    const { d1 } = createInMemoryD1Database();
+    const api = createApiApp();
+    const misconfiguredEnv: ApiBindings = {
+      DB: d1,
+      ENVIRONMENT: 'production',
+      COOKIE_DOMAIN: '.the-ants.org',
+    };
+
+    const signUpRes = await api.request(
+      'https://api.the-ants.org/api/auth/sign-up/email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Blocked Prod User',
+          email: 'blocked@the-ants.org',
+          password: 'StrongPassword123!',
+          academicTrack: 'ial',
+        }),
+      },
+      misconfiguredEnv
+    );
+    expect(signUpRes.status).toBe(503);
+    expect(ApiErrorResponseSchema.parse(await signUpRes.json()).error.code).toBe(
+      'AUTH_MISCONFIGURED'
+    );
+
+    const sessionRes = await api.request(
+      'https://api.the-ants.org/api/auth/get-session',
+      {},
+      misconfiguredEnv
+    );
+    expect(sessionRes.status).toBe(503);
+    expect(ApiErrorResponseSchema.parse(await sessionRes.json()).error.code).toBe(
+      'AUTH_MISCONFIGURED'
+    );
+  });
+
+  it('rate-limits brute-force sign-in and sign-up attempts with 429 + Retry-After and resets on sign-in success', async () => {
+    const { d1 } = createInMemoryD1Database();
+    const api = createApiApp();
+    const env: ApiBindings = {
+      DB: d1,
+      ENVIRONMENT: 'production',
+      COOKIE_DOMAIN: '.the-ants.org',
+      BETTER_AUTH_SECRET: 'rate-limit-test-secret-32-chars-min',
+    };
+
+    // Create a user on IP 1.2.3.4
+    const signupRes = await api.request(
+      'https://api.the-ants.org/api/auth/sign-up/email',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '1.2.3.4',
+        },
+        body: JSON.stringify({
+          name: 'Rate Limited User',
+          email: 'ratelimit@the-ants.org',
+          password: 'ValidPassword123!',
+          academicTrack: 'productivity',
+        }),
+      },
+      env
+    );
+    expect(signupRes.status).toBe(201);
+
+    // 10 failed sign-in attempts succeed in incrementing, 11th returns 429
+    for (let i = 0; i < 10; i += 1) {
+      const badRes = await api.request(
+        'https://api.the-ants.org/api/auth/sign-in/email',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'cf-connecting-ip': '9.8.7.6',
+          },
+          body: JSON.stringify({
+            email: 'ratelimit@the-ants.org',
+            password: 'WrongPassword!',
+          }),
+        },
+        env
+      );
+      expect(badRes.status).toBe(401);
+    }
+
+    const blockedSignIn = await api.request(
+      'https://api.the-ants.org/api/auth/sign-in/email',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '9.8.7.6',
+        },
+        body: JSON.stringify({
+          email: 'ratelimit@the-ants.org',
+          password: 'ValidPassword123!',
+        }),
+      },
+      env
+    );
+    expect(blockedSignIn.status).toBe(429);
+    expect(Number(blockedSignIn.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(ApiErrorResponseSchema.parse(await blockedSignIn.json()).error.code).toBe(
+      'TOO_MANY_REQUESTS'
+    );
+
+    // Different IP can sign in cleanly (and clears its counter)
+    const okSignIn = await api.request(
+      'https://api.the-ants.org/api/auth/sign-in/email',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '5.5.5.5',
+        },
+        body: JSON.stringify({
+          email: 'ratelimit@the-ants.org',
+          password: 'ValidPassword123!',
+        }),
+      },
+      env
+    );
+    expect(okSignIn.status).toBe(200);
+
+    // Sign-up limit: 5 per IP (1 already used above on 1.2.3.4) -> 4 more succeed, 6th returns 429
+    for (let i = 0; i < 4; i += 1) {
+      const extraSignup = await api.request(
+        'https://api.the-ants.org/api/auth/sign-up/email',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'cf-connecting-ip': '1.2.3.4',
+          },
+          body: JSON.stringify({
+            name: `Extra ${i}`,
+            email: `extra_${i}@the-ants.org`,
+            password: 'ValidPassword123!',
+            academicTrack: 'productivity',
+          }),
+        },
+        env
+      );
+      expect(extraSignup.status).toBe(201);
+    }
+
+    const blockedSignup = await api.request(
+      'https://api.the-ants.org/api/auth/sign-up/email',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '1.2.3.4',
+        },
+        body: JSON.stringify({
+          name: 'Blocked 6th',
+          email: 'extra_6@the-ants.org',
+          password: 'ValidPassword123!',
+          academicTrack: 'productivity',
+        }),
+      },
+      env
+    );
+    expect(blockedSignup.status).toBe(429);
+    expect(ApiErrorResponseSchema.parse(await blockedSignup.json()).error.code).toBe(
+      'TOO_MANY_REQUESTS'
+    );
+  });
 });

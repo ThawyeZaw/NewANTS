@@ -3,12 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ACCOUNT_PROFILE_STORAGE_KEY,
   AuthStudioView,
-  MOCK_SHARED_PROFILES,
-  authenticateDemoPersona,
-  createInitialAccountStorageState,
-  saveAuthSession,
   type AuthFieldErrors,
   type AuthFormMode,
   type AuthFormSubmitPayload,
@@ -35,6 +30,7 @@ export function StudyAuthContainer({
 
   const [mode, setMode] = useState<AuthFormMode>(initialMode);
   const [rawRedirect, setRawRedirect] = useState<string | null>(initialRedirectTo ?? null);
+  const [useLocalUrls, setUseLocalUrls] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
@@ -52,6 +48,8 @@ export function StudyAuthContainer({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const host = window.location.hostname.toLowerCase();
+    setUseLocalUrls(host === 'localhost' || host === '127.0.0.1');
     const params = new URLSearchParams(window.location.search);
     const paramRedirect = params.get('redirect');
     if (paramRedirect) {
@@ -127,20 +125,6 @@ export function StudyAuthContainer({
     }
   };
 
-  const handleDemoPersonaSelect = (username: string) => {
-    setError(null);
-    setFieldErrors({});
-    const accounts = createInitialAccountStorageState(username);
-    const res = authenticateDemoPersona(username, accounts);
-    if (res.ok && res.session) {
-      saveAuthSession(res.session, {
-        accountState: res.nextAccountState,
-        accountStorageKey: ACCOUNT_PROFILE_STORAGE_KEY,
-      });
-      navigateTarget(redirectTo);
-    }
-  };
-
   const activeMockUser: MockUserProfile | null =
     status === 'authenticated' && user
       ? {
@@ -165,14 +149,12 @@ export function StudyAuthContainer({
       onModeChange={handleModeChange}
       activeUser={activeMockUser}
       redirectTo={redirectTo}
-      existingUsernames={Object.keys(MOCK_SHARED_PROFILES)}
+      existingUsernames={[]}
+      showDemoPersonas={false}
+      showSocialAuth={false}
+      showPasswordReset={false}
+      useLocalUrls={useLocalUrls}
       onSubmit={(payload) => void handleSubmit(payload)}
-      onSocialAuth={(provider) =>
-        setError(
-          `${provider === 'google' ? 'Google' : 'GitHub'} OAuth requires production provider keys; use email & password for live D1 SSO.`
-        )
-      }
-      onDemoPersonaSelect={handleDemoPersonaSelect}
       onContinueAuthenticated={() => navigateTarget(redirectTo)}
       onSignOut={() => void signOut()}
       onNavigate={navigateTarget}

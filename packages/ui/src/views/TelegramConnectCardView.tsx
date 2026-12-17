@@ -37,6 +37,16 @@ export interface TelegramConnectCardViewProps {
   accountUsername?: string;
   /** Whether the user owns a tutor/mentor role (surfaces Student Inquiry alerts toggle) */
   isTutor?: boolean;
+  /** When true, hides prototype webhook simulator controls and uses real API refresh/test-ping callbacks */
+  liveMode?: boolean;
+  /** Live API callback to check whether `/start ANT-XXXX` webhook completed */
+  onRefreshStatus?: () => void | Promise<void>;
+  /** Live API callback to dispatch a real Telegram test ping */
+  onSendTestPing?: () => void | Promise<void>;
+  /** Loading indicator for live status check */
+  isRefreshing?: boolean;
+  /** Loading indicator for live test ping */
+  isSendingPing?: boolean;
   /** Callback fired whenever Telegram connection status or preferences update */
   onChange: (next: TelegramAccountState) => void;
   /** Optional anchor id (`telegram` supports `/settings#telegram` deep links from `UserMenuView`) */
@@ -50,6 +60,11 @@ export function TelegramConnectCardView({
   telegram,
   accountUsername,
   isTutor = false,
+  liveMode = false,
+  onRefreshStatus,
+  onSendTestPing,
+  isRefreshing = false,
+  isSendingPing = false,
   onChange,
   id = 'telegram',
   className,
@@ -65,7 +80,10 @@ export function TelegramConnectCardView({
     setTestPingSentAt(null);
   }, [telegram.status, telegram.handle]);
 
-  const deepLinkUrl = buildTelegramBotDeepLink(telegram.verificationCode);
+  const botUsername =
+    telegram.botUsername?.trim().replace(/^@+/, '').replace(/[^a-zA-Z0-9_]/g, '') ||
+    'TheANTsFlowBot';
+  const deepLinkUrl = buildTelegramBotDeepLink(telegram.verificationCode, botUsername);
   const startCommand = `/start ${telegram.verificationCode}`;
 
   const handlePrefToggle = <K extends keyof TelegramNotificationPreferences>(
@@ -114,7 +132,11 @@ export function TelegramConnectCardView({
     }
   };
 
-  const handleSendTestPing = () => {
+  const handleSendTestPing = async () => {
+    if (liveMode && onSendTestPing) {
+      await onSendTestPing();
+      return;
+    }
     const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     setTestPingSentAt(nowLabel);
   };
@@ -144,7 +166,7 @@ export function TelegramConnectCardView({
           <div>
             <CardTitle>Telegram Bot &amp; Cron Alerts</CardTitle>
             <CardDescription>
-              Connect <span className="font-mono text-foreground">@TheANTsFlowBot</span> for
+              Connect <span className="font-mono text-foreground">@{botUsername}</span> for
               5-minute Cloudflare Worker Cron timetable pings, exam countdowns, and tutor inquiries.
             </CardDescription>
           </div>
@@ -168,7 +190,7 @@ export function TelegramConnectCardView({
               <div className="min-w-0 flex-1 space-y-1">
                 <p className="text-sm font-semibold text-foreground">
                   Link your Telegram account via{' '}
-                  <span className="font-mono">@TheANTsFlowBot</span>
+                  <span className="font-mono">@{botUsername}</span>
                 </p>
                 <p className="text-xs leading-relaxed text-foreground-muted">
                   Telegram is unlinked by default until you verify during onboarding or below. Generates a one-time{' '}
@@ -203,7 +225,7 @@ export function TelegramConnectCardView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-semibold text-foreground">
-                  Step 2 of 2: Send verification command to @TheANTsFlowBot
+                  Step 2 of 2: Send verification command to @{botUsername}
                 </p>
                 <p className="text-xs text-foreground-muted">
                   Bot webhook captures whichever Telegram account sends{' '}
@@ -258,57 +280,89 @@ export function TelegramConnectCardView({
                 rel="noreferrer"
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:border-border-hover hover:bg-surface-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span>Open @TheANTsFlowBot</span>
+                <span>Open @{botUsername}</span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             </div>
 
-            <div>
-              <label
-                htmlFor="tg-webhook-override"
-                className="mb-1.5 block text-xs font-semibold text-foreground"
-              >
-                Simulated Telegram @username from bot webhook (optional override)
-              </label>
-              <input
-                id="tg-webhook-override"
-                type="text"
-                value={webhookHandleOverride}
-                onChange={(e) => setWebhookHandleOverride(e.target.value)}
-                maxLength={36}
-                placeholder="Leave blank to link @ants_tg_member, or enter e.g. @different_tg"
-                className="h-9 w-full rounded-lg border border-border bg-surface-card px-3 font-mono text-xs text-foreground placeholder:text-foreground-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
-              <span className="text-xs text-foreground-muted">
-                Ready to link{' '}
-                <span className="font-mono font-semibold text-foreground">
-                  {webhookHandleOverride.trim()
-                    ? normalizeTelegramHandle(webhookHandleOverride)
-                    : telegram.handle || '@ants_tg_member'}
+            {liveMode ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
+                <span className="text-xs text-foreground-muted">
+                  Open <span className="font-mono font-semibold text-foreground">@{botUsername}</span> and tap Start — this page checks automatically every 5s.
                 </span>
-                ?
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onChange(unlinkTelegramAccount(telegram))}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  leftIcon={<ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
-                >
-                  Confirm Bot Link
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onChange(unlinkTelegramAccount(telegram))}
+                  >
+                    Cancel
+                  </Button>
+                  {onRefreshStatus && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      isLoading={isRefreshing}
+                      onClick={() => void onRefreshStatus()}
+                      leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                    >
+                      Check Now
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
+            ) : (
+              <>
+                <div>
+                  <label
+                    htmlFor="tg-webhook-override"
+                    className="mb-1.5 block text-xs font-semibold text-foreground"
+                  >
+                    Simulated Telegram @username from bot webhook (optional override)
+                  </label>
+                  <input
+                    id="tg-webhook-override"
+                    type="text"
+                    value={webhookHandleOverride}
+                    onChange={(e) => setWebhookHandleOverride(e.target.value)}
+                    maxLength={36}
+                    placeholder="Leave blank to link @ants_tg_member, or enter e.g. @different_tg"
+                    className="h-9 w-full rounded-lg border border-border bg-surface-card px-3 font-mono text-xs text-foreground placeholder:text-foreground-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
+                  <span className="text-xs text-foreground-muted">
+                    Ready to link{' '}
+                    <span className="font-mono font-semibold text-foreground">
+                      {webhookHandleOverride.trim()
+                        ? normalizeTelegramHandle(webhookHandleOverride)
+                        : telegram.handle || '@ants_tg_member'}
+                    </span>
+                    ?
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onChange(unlinkTelegramAccount(telegram))}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      leftIcon={<ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
+                    >
+                      Confirm Bot Link
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
           </form>
         )}
 
@@ -324,7 +378,7 @@ export function TelegramConnectCardView({
                     <span className="font-mono text-on-success-tint">{telegram.handle}</span>
                   </p>
                   <p className="text-xs text-foreground-muted">
-                    Via <span className="font-mono">@TheANTsFlowBot</span> · Independent of ANTs{' '}
+                    Via <span className="font-mono">@{botUsername}</span> · Independent of ANTs{' '}
                     <span className="font-mono">
                       @{accountUsername || 'username'}
                     </span>{' '}
@@ -338,10 +392,11 @@ export function TelegramConnectCardView({
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={handleSendTestPing}
+                  isLoading={liveMode && isSendingPing}
+                  onClick={() => void handleSendTestPing()}
                   leftIcon={<MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />}
                 >
-                  Preview Test Ping
+                  {liveMode ? 'Send Test Ping' : 'Preview Test Ping'}
                 </Button>
                 <Button
                   type="button"
@@ -368,7 +423,7 @@ export function TelegramConnectCardView({
                       ariaLabel=""
                       className="shrink-0"
                     />
-                    <span>@TheANTsFlowBot → {telegram.handle}</span>
+                    <span>@{botUsername} → {telegram.handle}</span>
                   </span>
                   <span className="font-mono tabular-nums">{testPingSentAt}</span>
                 </div>

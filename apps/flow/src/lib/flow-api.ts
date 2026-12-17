@@ -496,6 +496,7 @@ export function mapAccountDtoToSharedProfile(dto: AccountProfileDto): SharedUser
     telegram: {
       status: dto.telegram.status === 'linked' ? 'connected' : dto.telegram.status,
       handle: dto.telegram.handle,
+      botUsername: dto.telegram.botUsername,
       verificationCode: dto.telegram.verificationCode ?? '',
       codeExpiresAt: dto.telegram.codeExpiresAt ?? undefined,
       linkedAt: dto.telegram.linkedAt ?? undefined,
@@ -573,10 +574,6 @@ export async function updateTelegramPreferences(
   });
 }
 
-export async function sendTelegramTestPing(): Promise<TelegramStatusDto> {
-  return requestFlowJson('/api/telegram/status', TelegramStatusDtoSchema);
-}
-
 export async function postTelegramTestPing(): Promise<void> {
   const baseUrl = resolveApiBaseUrl().replace(/\/+$/, '');
   const response = await fetch(`${baseUrl}/api/telegram/test-ping`, {
@@ -586,7 +583,14 @@ export async function postTelegramTestPing(): Promise<void> {
     body: JSON.stringify({ dispatchImmediately: true }),
   });
   if (!response.ok) {
-    throw new FlowApiError(response.status, 'TELEGRAM_PING_FAILED', 'Failed to send test ping.');
+    const payload = (await response.json().catch(() => null)) as {
+      error?: { code?: string; message?: string };
+    } | null;
+    throw new FlowApiError(
+      response.status,
+      payload?.error?.code ?? 'TELEGRAM_PING_FAILED',
+      payload?.error?.message ?? 'Failed to send test ping.'
+    );
   }
 }
 

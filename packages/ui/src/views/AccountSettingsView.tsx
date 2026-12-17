@@ -62,6 +62,16 @@ export interface AccountSettingsViewProps {
   onResetDemo?: () => void;
   /** Optional SPA navigation handler for `<a href>` links (keeps `@ants/ui` Next-agnostic) */
   onNavigate?: (path: string) => void;
+  /** When true, switches Telegram card to live API mode and hides prototype persona switcher */
+  liveMode?: boolean;
+  /** Live callback to refresh Telegram webhook status */
+  onRefreshTelegramStatus?: () => void | Promise<void>;
+  /** Live callback to send a Telegram test ping */
+  onSendTelegramTestPing?: () => void | Promise<void>;
+  /** Loading state for Telegram status refresh */
+  isRefreshingTelegram?: boolean;
+  /** Loading state for Telegram test ping */
+  isSendingTelegramPing?: boolean;
   className?: string;
 }
 
@@ -116,6 +126,11 @@ export function AccountSettingsView({
   onSwitchPersona,
   onResetDemo,
   onNavigate,
+  liveMode = false,
+  onRefreshTelegramStatus,
+  onSendTelegramTestPing,
+  isRefreshingTelegram = false,
+  isSendingTelegramPing = false,
   className,
 }: AccountSettingsViewProps) {
   const [localProfile, setLocalProfile] = useState<SharedUserProfileData>(profile);
@@ -1084,6 +1099,11 @@ export function AccountSettingsView({
               telegram={activeData.telegram}
               accountUsername={activeData.username}
               isTutor={isTutor}
+              liveMode={liveMode}
+              onRefreshStatus={onRefreshTelegramStatus}
+              onSendTestPing={onSendTelegramTestPing}
+              isRefreshing={isRefreshingTelegram}
+              isSendingPing={isSendingTelegramPing}
               onChange={(nextTelegram: TelegramAccountState) =>
                 updateProfile((prev) => ({
                   ...prev,
@@ -1378,7 +1398,7 @@ export function AccountSettingsView({
           </Card>
 
           {/* Demo Persona Switcher (Zay Tutor / Thaw Admin / Min Khant Student) */}
-          {availablePersonas && availablePersonas.length > 0 && onSwitchPersona && (
+          {!liveMode && availablePersonas && availablePersonas.length > 0 && onSwitchPersona && (
             <Card>
               <CardHeader>
                 <div className="flex items-center gap-2">

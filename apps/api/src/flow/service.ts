@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   examCountdowns,
+  inArray,
   notificationQueue,
   nowIso,
   pomodoroSessions,
@@ -32,6 +33,11 @@ import {
   type FlowTimetableBootstrapDto,
 } from '@ants/shared-types';
 import { generateEntityId } from '../auth/crypto';
+import {
+  computeNextRecurrenceDateIso,
+  extractIanaTimezone,
+  zonedLocalDateTimeToUtcIso,
+} from '../cron/timezone';
 
 const POMODORO_WORK_XP = 15;
 
@@ -168,20 +174,6 @@ function mapTimetableRow(
   };
 }
 
-function computeScheduledReminderIso(
-  dateIso: string,
-  startMinutes: number,
-  leadMinutes: number
-): string {
-  const [yStr, mStr, dStr] = dateIso.split('-');
-  const year = Number(yStr) || 2026;
-  const month = (Number(mStr) || 1) - 1;
-  const day = Number(dStr) || 1;
-  const baseMs = Date.UTC(year, month, day, 0, 0, 0, 0);
-  const triggerMs = baseMs + (startMinutes - leadMinutes) * 60_000;
-  return new Date(triggerMs).toISOString();
-}
-
 function formatMinutesLabel(minutes: number): string {
   const hrs = Math.floor(minutes / 60);
   const mins = minutes % 60;
@@ -213,30 +205,57 @@ async function syncTimetableReminderQueue(
     return;
   }
 
-  const scheduledForIso = computeScheduledReminderIso(
-    block.dateIso,
-    block.startMinutes,
-    block.telegramLeadMinutes
+  const profileRows = await db
+    .select({
+      timezone: profiles.timezone,
+      telegramChatId: profiles.telegramChatId,
+    })
+    .from(profiles)
+    .where(eq(profiles.userId, userId))
+    .limit(1);
+
+  const profileRow = profileRows[0];
+  const userTimezone = extractIanaTimezone(profileRow?.timezone);
+  const recurrence = block.recurrence ?? 'none';
+  const occurrenceDateIso =
+    computeNextRecurrenceDateIso({
+      baseDateIso: block.dateIso,
+      recurrence,
+      nowDate: new Date(),
+      timezone: userTimezone,
+      startMinutes: block.startMinutes,
+      leadMinutes: block.telegramLeadMinutes,
+      strictAfterNow: false,
+    }) ?? block.dateIso;
+
+  const scheduledForIso = zonedLocalDateTimeToUtcIso(
+    occurrenceDateIso,
+    block.startMinutes - block.telegramLeadMinutes,
+    userTimezone
   );
 
   const timeRange = `${formatMinutesLabel(block.startMinutes)}–${formatMinutesLabel(
     block.endMinutes
   )}`;
   const body = block.telegramNote?.trim()
-    ? `${block.dateIso} ${timeRange} · ${block.telegramNote.trim()}`
-    : `Scheduled block starts in ${block.telegramLeadMinutes}m (${block.dateIso} ${timeRange}).`;
+    ? `${occurrenceDateIso} ${timeRange} · ${block.telegramNote.trim()}`
+    : `Scheduled block starts in ${block.telegramLeadMinutes}m (${occurrenceDateIso} ${timeRange}).`;
 
   await db.insert(notificationQueue).values({
     id: generateEntityId('nq'),
     userId,
     channel: 'telegram',
+    telegramChatId: profileRow?.telegramChatId?.trim() || null,
     sourceType: 'timetable_block',
     sourceId: block.id,
     payloadJson: {
       title: `Upcoming: ${block.title}`,
       body,
       deepLinkUrl: '/timetable',
-      dateIso: block.dateIso,
+      dateIso: occurrenceDateIso,
+      occurrenceDateIso,
+      recurrence,
+      timezone: userTimezone,
       startMinutes: block.startMinutes,
       endMinutes: block.endMinutes,
       leadMinutes: block.telegramLeadMinutes,
@@ -635,25 +654,121 @@ export async function syncFlowTasks(
   input: FlowTasksSyncInput
 ): Promise<FlowTasksListDto> {
   const db = createDb(d1);
-  const existingRows = await db
-    .select({ id: tasks.id })
-    .from(tasks)
-    .where(eq(tasks.userId, userId));
+  const timestamp = nowIso();
 
-  const incomingIds = new Set(
-    input.tasks.map((t) => t.id?.trim()).filter((id): id is string => Boolean(id))
+  const [existingUserTaskRows, ownedBlockRows] = await Promise.all([
+    db.select({ id: tasks.id }).from(tasks).where(eq(tasks.userId, userId)),
+    db.select({ id: timetableEvents.id }).from(timetableEvents).where(eq(timetableEvents.userId, userId)),
+  ]);
+
+  const existingUserTaskIds = new Set(existingUserTaskRows.map((row) => row.id));
+  const ownedBlockIds = new Set(ownedBlockRows.map((row) => row.id));
+
+  const normalizedItems = input.tasks.map((item) => ({
+    ...item,
+    resolvedId: item.id?.trim() || generateEntityId('tsk'),
+  }));
+
+  const candidateForeignIds = Array.from(
+    new Set(
+      normalizedItems
+        .map((item) => item.resolvedId)
+        .filter((id) => !existingUserTaskIds.has(id))
+    )
   );
 
-  for (const row of existingRows) {
-    if (!incomingIds.has(row.id)) {
-      await db
-        .delete(tasks)
-        .where(and(eq(tasks.id, row.id), eq(tasks.userId, userId)));
+  // Check in <=40 ID chunks if any supplied ID belongs to another user (D1 caps 100 bound params)
+  for (let i = 0; i < candidateForeignIds.length; i += 40) {
+    const chunk = candidateForeignIds.slice(i, i + 40);
+    const matches = await db
+      .select({ id: tasks.id, userId: tasks.userId })
+      .from(tasks)
+      .where(inArray(tasks.id, chunk));
+    if (matches.some((m) => m.userId !== userId)) {
+      throw new FlowServiceError(
+        403,
+        'FORBIDDEN',
+        'You cannot modify another user task.'
+      );
     }
   }
 
-  for (const item of input.tasks) {
-    await upsertFlowTask(d1, userId, item);
+  const incomingIds = new Set(normalizedItems.map((item) => item.resolvedId));
+  const deleteIds = existingUserTaskRows
+    .map((row) => row.id)
+    .filter((id) => !incomingIds.has(id));
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const statements: any[] = [];
+
+  for (let i = 0; i < deleteIds.length; i += 40) {
+    const chunk = deleteIds.slice(i, i + 40);
+    statements.push(
+      db.delete(tasks).where(and(eq(tasks.userId, userId), inArray(tasks.id, chunk)))
+    );
+  }
+
+  for (const item of normalizedItems) {
+    const validLinkedBlockId =
+      item.linkedBlockId && ownedBlockIds.has(item.linkedBlockId) ? item.linkedBlockId : null;
+
+    const values = {
+      title: item.title,
+      notes: item.notes ?? '',
+      priority: item.priority ?? 'P3',
+      dueDateIso: item.dueDateIso ?? null,
+      tagsJson: item.tags ?? [],
+      estimatedMinutes: item.estimatedMinutes ?? 25,
+      pomodorosPlanned: item.pomodorosPlanned ?? 1,
+      pomodorosDone: item.pomodorosDone ?? 0,
+      inTodayFocus: item.inTodayFocus ?? false,
+      done: item.done ?? false,
+      subtasksJson: item.subtasks ?? [],
+      linkedBlockId: validLinkedBlockId,
+      updatedAt: timestamp,
+    };
+
+    if (existingUserTaskIds.has(item.resolvedId)) {
+      statements.push(
+        db
+          .update(tasks)
+          .set(values)
+          .where(and(eq(tasks.id, item.resolvedId), eq(tasks.userId, userId)))
+      );
+    } else {
+      statements.push(
+        db.insert(tasks).values({
+          id: item.resolvedId,
+          userId,
+          ...values,
+          createdAt: item.createdAt?.trim() || timestamp,
+        })
+      );
+    }
+
+    if (validLinkedBlockId) {
+      statements.push(
+        db
+          .update(timetableEvents)
+          .set({
+            completed: values.done,
+            updatedAt: timestamp,
+          })
+          .where(
+            and(
+              eq(timetableEvents.id, validLinkedBlockId),
+              eq(timetableEvents.userId, userId)
+            )
+          )
+      );
+    }
+  }
+
+  for (let i = 0; i < statements.length; i += 25) {
+    const chunk = statements.slice(i, i + 25);
+    if (chunk.length > 0) {
+      await db.batch(chunk as [typeof chunk[0], ...typeof chunk]);
+    }
   }
 
   return listFlowTasks(d1, userId);

@@ -12,7 +12,14 @@ import {
   extractSessionTokenFromRequest,
   resolveCookiePolicy,
 } from './cookies';
-import { resolveAuthSecret } from './crypto';
+import {
+  AuthMisconfiguredError,
+  resolveAuthSecretForEnv,
+} from './crypto';
+import {
+  checkAndIncrementAuthRateLimit,
+  clearAuthRateLimit,
+} from './rate-limit';
 import {
   AuthServiceError,
   getSessionByToken,
@@ -26,7 +33,7 @@ type AuthContext = Context<{ Bindings: ApiBindings }>;
 
 function jsonError(
   c: AuthContext,
-  status: 400 | 401 | 403 | 409 | 500 | 503,
+  status: 400 | 401 | 403 | 409 | 429 | 500 | 503,
   code: string,
   message: string,
   details?: unknown
@@ -73,6 +80,9 @@ function readClientMeta(c: AuthContext): RequestClientMeta {
 }
 
 function handleAuthError(c: AuthContext, err: unknown): Response {
+  if (err instanceof AuthMisconfiguredError) {
+    return jsonError(c, 503, 'AUTH_MISCONFIGURED', err.message);
+  }
   if (err instanceof AuthServiceError) {
     return jsonError(c, err.status, err.code, err.message);
   }
@@ -102,8 +112,26 @@ export function createAuthRouter(): Hono<{ Bindings: ApiBindings }> {
     }
 
     try {
-      const result = await signUpWithEmail(db, parsed.data, readClientMeta(c));
-      const secret = resolveAuthSecret(c.env?.BETTER_AUTH_SECRET);
+      const secret = resolveAuthSecretForEnv(c.env?.BETTER_AUTH_SECRET, c.env?.ENVIRONMENT);
+      const clientMeta = readClientMeta(c);
+      const rateKey = clientMeta.ipAddress ?? 'anonymous';
+      const limitCheck = await checkAndIncrementAuthRateLimit(db, {
+        action: 'sign_up',
+        key: rateKey,
+        maxAttempts: 5,
+        windowSeconds: 900,
+      });
+      if (!limitCheck.allowed) {
+        c.header('Retry-After', String(limitCheck.retryAfterSeconds));
+        return jsonError(
+          c,
+          429,
+          'TOO_MANY_REQUESTS',
+          `Too many sign-up attempts. Please retry in ${limitCheck.retryAfterSeconds}s.`
+        );
+      }
+
+      const result = await signUpWithEmail(db, parsed.data, clientMeta);
       const policy = resolveCookiePolicy(c.env?.COOKIE_DOMAIN, c.req.url);
       const cookies = await buildAuthSetCookieHeaders({
         rawToken: result.rawToken,
@@ -152,8 +180,40 @@ export function createAuthRouter(): Hono<{ Bindings: ApiBindings }> {
     }
 
     try {
-      const result = await signInWithEmail(db, parsed.data, readClientMeta(c));
-      const secret = resolveAuthSecret(c.env?.BETTER_AUTH_SECRET);
+      const secret = resolveAuthSecretForEnv(c.env?.BETTER_AUTH_SECRET, c.env?.ENVIRONMENT);
+      const clientMeta = readClientMeta(c);
+      const clientIp = clientMeta.ipAddress ?? 'anonymous';
+      const normalizedEmail = parsed.data.email.trim().toLowerCase();
+      const emailIpKey = `${clientIp}:${normalizedEmail}`;
+
+      const [ipLimit, accountLimit] = await Promise.all([
+        checkAndIncrementAuthRateLimit(db, {
+          action: 'sign_in_ip',
+          key: clientIp,
+          maxAttempts: 30,
+          windowSeconds: 900,
+        }),
+        checkAndIncrementAuthRateLimit(db, {
+          action: 'sign_in',
+          key: emailIpKey,
+          maxAttempts: 10,
+          windowSeconds: 900,
+        }),
+      ]);
+
+      if (!ipLimit.allowed || !accountLimit.allowed) {
+        const retryAfter = Math.max(ipLimit.retryAfterSeconds, accountLimit.retryAfterSeconds, 1);
+        c.header('Retry-After', String(retryAfter));
+        return jsonError(
+          c,
+          429,
+          'TOO_MANY_REQUESTS',
+          `Too many sign-in attempts. Please retry in ${retryAfter}s.`
+        );
+      }
+
+      const result = await signInWithEmail(db, parsed.data, clientMeta);
+      await clearAuthRateLimit(db, { action: 'sign_in', key: emailIpKey });
       const policy = resolveCookiePolicy(c.env?.COOKIE_DOMAIN, c.req.url);
       const cookies = await buildAuthSetCookieHeaders({
         rawToken: result.rawToken,
@@ -193,7 +253,7 @@ export function createAuthRouter(): Hono<{ Bindings: ApiBindings }> {
     if (db instanceof Response) return db;
 
     try {
-      const secret = resolveAuthSecret(c.env?.BETTER_AUTH_SECRET);
+      const secret = resolveAuthSecretForEnv(c.env?.BETTER_AUTH_SECRET, c.env?.ENVIRONMENT);
       const rawToken = await extractSessionTokenFromRequest(c.req.raw, secret);
       const bundle = rawToken ? await getSessionByToken(db, rawToken) : null;
 
@@ -219,7 +279,7 @@ export function createAuthRouter(): Hono<{ Bindings: ApiBindings }> {
     if (db instanceof Response) return db;
 
     try {
-      const secret = resolveAuthSecret(c.env?.BETTER_AUTH_SECRET);
+      const secret = resolveAuthSecretForEnv(c.env?.BETTER_AUTH_SECRET, c.env?.ENVIRONMENT);
       const rawToken = await extractSessionTokenFromRequest(c.req.raw, secret);
       await signOutByToken(db, rawToken);
 

@@ -155,12 +155,33 @@ export function generateSessionToken(): string {
   return bytesToBase64Url(bytes);
 }
 
+export class AuthMisconfiguredError extends Error {
+  constructor(message = 'BETTER_AUTH_SECRET must be configured with at least 16 characters in production.') {
+    super(message);
+    this.name = 'AuthMisconfiguredError';
+  }
+}
+
 /**
  * Resolves the configured `BETTER_AUTH_SECRET`, falling back deterministically in local development.
  */
 export function resolveAuthSecret(secret?: string): string {
   const trimmed = secret?.trim();
   return trimmed && trimmed.length >= 16 ? trimmed : LOCAL_DEV_AUTH_SECRET;
+}
+
+/**
+ * Fails closed when `ENVIRONMENT === 'production'` and `BETTER_AUTH_SECRET` is missing or short.
+ */
+export function resolveAuthSecretForEnv(secret?: string, environment?: string): string {
+  const trimmed = secret?.trim();
+  if (trimmed && trimmed.length >= 16) {
+    return trimmed;
+  }
+  if (environment?.trim().toLowerCase() === 'production') {
+    throw new AuthMisconfiguredError();
+  }
+  return LOCAL_DEV_AUTH_SECRET;
 }
 
 async function computeHmacSha256(message: string, secret: string): Promise<Uint8Array<ArrayBuffer>> {

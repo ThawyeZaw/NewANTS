@@ -163,8 +163,13 @@ export function StudyShellView({
     MOCK_AUTHENTICATED_USER
   );
   const [sessionHydrated, setSessionHydrated] = useState(false);
+  const [detectedLocalHost, setDetectedLocalHost] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const host = window.location.hostname.toLowerCase();
+      setDetectedLocalHost(host === 'localhost' || host === '127.0.0.1');
+    }
     const syncSession = () => {
       const current = loadAuthSession();
       setSessionStatus(current.status);
@@ -278,17 +283,27 @@ export function StudyShellView({
     );
   };
 
+  const resolvedFlowOrigin = detectedLocalHost
+    ? 'http://localhost:3002'
+    : 'https://flow.the-ants.org';
+  const resolvedOrgUrl =
+    orgUrl === 'http://localhost:3000' && !detectedLocalHost ? 'https://the-ants.org' : orgUrl;
+  const resolvedFlowUrl =
+    flowUrl === 'http://localhost:3002/timetable' && !detectedLocalHost
+      ? 'https://flow.the-ants.org/timetable'
+      : flowUrl;
+
   const handleUserMenuNavigate = (path: string) => {
     if (path === '/settings' || path.startsWith('/settings#')) {
       window.location.href = path;
       return;
     }
     if (path === '/admin') {
-      window.open(`${orgUrl}/admin`, '_blank', 'noopener,noreferrer');
+      window.open(`${resolvedOrgUrl}/admin`, '_blank', 'noopener,noreferrer');
       return;
     }
     if (path.startsWith('/@')) {
-      window.open(`http://localhost:3002${path}`, '_blank', 'noopener,noreferrer');
+      window.open(`${resolvedFlowOrigin}${path}`, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -407,7 +422,7 @@ export function StudyShellView({
 
       <div className="space-y-1.5 border-t border-border px-2.5 pt-3">
         <a
-          href={flowUrl}
+          href={resolvedFlowUrl}
           target="_blank"
           rel="noopener noreferrer"
           title={collapsed ? 'Open Flow Timetable (:3002)' : undefined}
@@ -472,7 +487,7 @@ export function StudyShellView({
             <BrandHeaderBadge
               app="study"
               productHref="/"
-              orgHref={orgUrl}
+              orgHref={resolvedOrgUrl}
               className="[&>a:last-child]:hidden md:[&>a:last-child]:inline-flex"
             />
           </div>
@@ -480,7 +495,7 @@ export function StudyShellView({
           <div className="flex items-center gap-1.5 sm:gap-2">
             {headerActions}
             <ThemeToggle />
-            <AppSwitcher currentApp="study" useLocalUrls />
+            <AppSwitcher currentApp="study" useLocalUrls={detectedLocalHost} />
             <UserMenuView
               user={effectiveUser}
               onSignIn={handleSignIn}

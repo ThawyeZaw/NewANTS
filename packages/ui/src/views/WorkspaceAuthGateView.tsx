@@ -100,8 +100,8 @@ export function WorkspaceAuthGateView({
   onSignUp,
   onResumeDemoPersona,
   onNavigate,
-  flowUrl = 'http://localhost:3002',
-  studyUrl = 'http://localhost:3001',
+  flowUrl = 'https://flow.the-ants.org',
+  studyUrl = 'https://study.the-ants.org',
   className,
 }: WorkspaceAuthGateViewProps) {
   const isFlow = app === 'flow';

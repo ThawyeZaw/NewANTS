@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import {
+  Button,
   Card,
   CardContent,
-  MOCK_SHARED_PROFILES,
   ThemeToggle,
   UserProfileView,
   normalizeProfileHandle,
@@ -43,9 +43,10 @@ function resolveClientHandle(fallbackHandle: string): string {
 
 export function FlowProfileContainer({ handle }: FlowProfileContainerProps) {
   const router = useRouter();
-  const { status, user, profile: sessionProfile } = useSession();
+  const { status, user, profile: sessionProfile, signOut } = useSession();
   const [effectiveHandle, setEffectiveHandle] = useState(handle);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [profile, setProfile] = useState<SharedUserProfileData | null>(null);
   const [isOwnProfile, setIsOwnProfile] = useState(false);
   const [availableProfiles, setAvailableProfiles] = useState<PublicProfileSwitchItem[]>([]);
@@ -59,57 +60,47 @@ export function FlowProfileContainer({ handle }: FlowProfileContainerProps) {
     [effectiveHandle]
   );
 
-  useEffect(() => {
+  const loadProfile = useCallback(async () => {
     if (!normalizedHandle) {
       setProfile(null);
+      setLoadError(null);
       setLoading(false);
       return;
     }
 
-    let cancelled = false;
     setLoading(true);
-    void (async () => {
-      try {
-        const res = await fetchPublicAccountProfile(normalizedHandle);
-        if (cancelled) return;
-        const mapped = mapAccountDtoToSharedProfile(res.profile);
-        setProfile(mapped);
-        setIsOwnProfile(res.isOwnProfile);
-        setAvailableProfiles(res.availableProfiles);
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof FlowApiError && err.status === 404) {
-          setProfile(null);
-        } else {
-          const mockMatch = MOCK_SHARED_PROFILES[normalizedHandle] ?? null;
-          setProfile(mockMatch);
-          setIsOwnProfile(Boolean(user && mockMatch && user.username === mockMatch.username));
-          setAvailableProfiles(
-            Object.values(MOCK_SHARED_PROFILES).map((p) => ({
-              username: p.username,
-              name: p.name,
-              roleLabel: p.roles.includes('admin')
-                ? 'Admin+Tutor'
-                : p.roles.includes('tutor')
-                  ? 'Tutor'
-                  : 'Student',
-            }))
-          );
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+    setLoadError(null);
+    try {
+      const res = await fetchPublicAccountProfile(normalizedHandle);
+      const mapped = mapAccountDtoToSharedProfile(res.profile);
+      setProfile(mapped);
+      setIsOwnProfile(res.isOwnProfile);
+      setAvailableProfiles(res.availableProfiles);
+    } catch (err) {
+      if (err instanceof FlowApiError && err.status === 404) {
+        setProfile(null);
+        setLoadError(null);
+      } else {
+        setProfile(null);
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load this ANTs profile right now.'
+        );
       }
-    })();
+    } finally {
+      setLoading(false);
+    }
+  }, [normalizedHandle]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [normalizedHandle, user?.id, user]);
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile, user?.id]);
 
   useEffect(() => {
     document.title = profile
       ? `${profile.name} (@${profile.username}) · The ANTs Profile`
-      : `@${normalizedHandle || 'profile'} · Member Not Found · The ANTs`;
+      : `@${normalizedHandle || 'profile'} · The ANTs`;
   }, [profile, normalizedHandle]);
 
   const activeMenuUser: MockUserProfile | null = useMemo(() => {
@@ -143,7 +134,9 @@ export function FlowProfileContainer({ handle }: FlowProfileContainerProps) {
       activeSection="profile"
       tabs={[]}
       contentWidth="wide"
+      hideGuestBanner
       user={activeMenuUser}
+      onSignOut={() => void signOut()}
       onUserMenuNavigate={handleNavigate}
       headerActions={<ThemeToggle />}
     >
@@ -154,6 +147,28 @@ export function FlowProfileContainer({ handle }: FlowProfileContainerProps) {
             <p className="text-sm text-foreground-muted">
               Loading public ANTs profile <span className="font-mono">@{normalizedHandle}</span>...
             </p>
+          </CardContent>
+        </Card>
+      ) : loadError ? (
+        <Card>
+          <CardContent className="flex flex-col items-start gap-4 py-8 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  Unable to load @{normalizedHandle}
+                </p>
+                <p className="text-xs text-foreground-muted">{loadError}</p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void loadProfile()}
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+            >
+              Retry
+            </Button>
           </CardContent>
         </Card>
       ) : (

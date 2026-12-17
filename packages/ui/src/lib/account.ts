@@ -36,6 +36,7 @@ export interface TelegramNotificationPreferences {
 export interface TelegramAccountState {
   status: TelegramConnectionStatus;
   handle: string;
+  botUsername?: string;
   verificationCode: string;
   codeExpiresAt?: string;
   linkedAt?: string;
@@ -373,8 +374,13 @@ export function generateTelegramVerificationCode(seed?: number): string {
   return `ANT-${suffix}`;
 }
 
-export function buildTelegramBotDeepLink(code: string): string {
-  return `https://t.me/TheANTsFlowBot?start=${encodeURIComponent(code.trim())}`;
+export function buildTelegramBotDeepLink(
+  code: string,
+  botUsername = 'TheANTsFlowBot'
+): string {
+  const cleanBot =
+    botUsername.trim().replace(/^@+/, '').replace(/[^a-zA-Z0-9_]/g, '') || 'TheANTsFlowBot';
+  return `https://t.me/${cleanBot}?start=${encodeURIComponent(code.trim())}`;
 }
 
 export function normalizeTelegramHandle(rawHandle: string, fallback = '@ants_tg_member'): string {

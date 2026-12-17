@@ -54,6 +54,14 @@ export interface AuthStudioViewProps {
   existingUsernames?: readonly string[];
   /** Demo personas for 1-click sign-in */
   demoPersonas?: readonly AuthDemoPersonaOption[];
+  /** Whether to show demo personas in AuthFormView */
+  showDemoPersonas?: boolean;
+  /** Whether to show OAuth social buttons in AuthFormView */
+  showSocialAuth?: boolean;
+  /** Whether to show password reset drawer in AuthFormView */
+  showPasswordReset?: boolean;
+  /** Whether AppSwitcher should use localhost URLs */
+  useLocalUrls?: boolean;
   /** Form submit handler */
   onSubmit?: (payload: AuthFormSubmitPayload) => void;
   /** OAuth provider click handler */
@@ -90,6 +98,10 @@ export function AuthStudioView({
   posterUrl,
   existingUsernames,
   demoPersonas = DEFAULT_AUTH_DEMO_PERSONAS,
+  showDemoPersonas = true,
+  showSocialAuth = true,
+  showPasswordReset = true,
+  useLocalUrls,
   onSubmit,
   onSocialAuth,
   onDemoPersonaSelect,
@@ -154,7 +166,7 @@ export function AuthStudioView({
               </span>
             </a>
             <ThemeToggle />
-            <AppSwitcher currentApp={app} useLocalUrls />
+            <AppSwitcher currentApp={app} useLocalUrls={useLocalUrls} />
           </div>
         </div>
       </header>
@@ -309,6 +321,9 @@ export function AuthStudioView({
               onDemoPersonaSelect={onDemoPersonaSelect}
               existingUsernames={existingUsernames}
               demoPersonas={demoPersonas}
+              showDemoPersonas={showDemoPersonas}
+              showSocialAuth={showSocialAuth}
+              showPasswordReset={showPasswordReset}
               hideBrandHeader
               isLoading={isLoading}
               error={error}

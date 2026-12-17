@@ -197,7 +197,7 @@ export function getEcosystemRouteRequirement(
   }
 
   if (app === 'flow') {
-    if (matchesPrefix(pathname, '/pomodoro')) {
+    if (pathname === '/' || matchesPrefix(pathname, '/pomodoro')) {
       return {
         app,
         pathname,
@@ -222,28 +222,6 @@ export function getEcosystemRouteRequirement(
         requireAuth: false,
         previewOnlyForGuests: false,
         guestAccess: 'public',
-      };
-    }
-    if (matchesPrefix(pathname, '/settings')) {
-      return {
-        app,
-        pathname,
-        requireAuth: true,
-        previewOnlyForGuests: false,
-        guestAccess: 'login-gate',
-      };
-    }
-    if (
-      pathname === '/' ||
-      matchesPrefix(pathname, '/timetable') ||
-      matchesPrefix(pathname, '/tasks')
-    ) {
-      return {
-        app,
-        pathname,
-        requireAuth: false,
-        previewOnlyForGuests: true,
-        guestAccess: 'prototype-preview',
       };
     }
     return {

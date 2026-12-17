@@ -6,6 +6,9 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
+  "observability": {
+    "enabled": true
+  },
   "vars": {
     "ENVIRONMENT": "production",
     "COOKIE_DOMAIN": ".the-ants.org",

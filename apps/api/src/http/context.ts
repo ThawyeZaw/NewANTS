@@ -5,7 +5,7 @@ import {
   type AuthSessionBundle,
 } from '@ants/shared-types';
 import { extractSessionTokenFromRequest } from '../auth/cookies';
-import { resolveAuthSecret } from '../auth/crypto';
+import { AuthMisconfiguredError, resolveAuthSecretForEnv } from '../auth/crypto';
 import { getSessionByToken } from '../auth/service';
 import type { ApiBindings } from '../types';
 
@@ -68,7 +68,7 @@ export async function resolveOptionalSession(
   db: D1Database | undefined
 ): Promise<AuthSessionBundle | null> {
   if (!db) return null;
-  const secret = resolveAuthSecret(c.env?.BETTER_AUTH_SECRET);
+  const secret = resolveAuthSecretForEnv(c.env?.BETTER_AUTH_SECRET, c.env?.ENVIRONMENT);
   const rawToken = await extractSessionTokenFromRequest(c.req.raw, secret);
   if (!rawToken) return null;
   return getSessionByToken(db, rawToken);
@@ -80,7 +80,15 @@ export async function requireAuthenticatedSession(
   const db = getD1Binding(c);
   if (db instanceof Response) return db;
 
-  const session = await resolveOptionalSession(c, db);
+  let session: AuthSessionBundle | null = null;
+  try {
+    session = await resolveOptionalSession(c, db);
+  } catch (err) {
+    if (err instanceof AuthMisconfiguredError) {
+      return jsonApiError(c, 503, 'AUTH_MISCONFIGURED', err.message);
+    }
+    throw err;
+  }
   if (!session) {
     return jsonApiError(
       c,
