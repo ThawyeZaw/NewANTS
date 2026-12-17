@@ -100,6 +100,10 @@ export function createApiApp() {
         authSecretConfigured: (env?.BETTER_AUTH_SECRET?.trim().length ?? 0) >= 16,
         telegramBotConfigured: Boolean(env?.TELEGRAM_BOT_TOKEN?.trim()),
         telegramWebhookSecretConfigured: Boolean(env?.TELEGRAM_WEBHOOK_SECRET?.trim()),
+        googleOAuthConfigured: Boolean(
+          env?.GOOGLE_CLIENT_ID?.trim() && env?.GOOGLE_CLIENT_SECRET?.trim()
+        ),
+        emailSenderConfigured: Boolean(env?.EMAIL && typeof env.EMAIL.send === 'function'),
       },
       apps: [...ECOSYSTEM_APP_LIST],
     });

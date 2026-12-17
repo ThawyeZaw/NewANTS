@@ -12,6 +12,8 @@ import {
 } from '@ants/ui';
 import {
   buildCrossSubdomainAppUrl,
+  buildGoogleOAuthStartUrl,
+  formatOAuthErrorCode,
   resolvePostAuthRedirect,
   useSession,
 } from '@ants/auth-client';
@@ -54,6 +56,14 @@ export function FlowAuthContainer({
     const paramRedirect = params.get('redirect');
     if (paramRedirect) {
       setRawRedirect(paramRedirect);
+    }
+    const oauthErrorMessage = formatOAuthErrorCode(params.get('oauth_error'));
+    if (oauthErrorMessage) {
+      setError(oauthErrorMessage);
+      params.delete('oauth_error');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+      window.history.replaceState(null, '', nextUrl);
     }
   }, []);
 
@@ -125,6 +135,18 @@ export function FlowAuthContainer({
     }
   };
 
+  const handleSocialAuth = (provider: 'google' | 'github') => {
+    if (provider !== 'google') return;
+    setError(null);
+    setFieldErrors({});
+    setIsLoading(true);
+    const startUrl = buildGoogleOAuthStartUrl({
+      app: 'flow',
+      redirectTo,
+    });
+    window.location.assign(startUrl);
+  };
+
   const activeMockUser: MockUserProfile | null =
     status === 'authenticated' && user
       ? {
@@ -151,10 +173,11 @@ export function FlowAuthContainer({
       redirectTo={redirectTo}
       existingUsernames={[]}
       showDemoPersonas={false}
-      showSocialAuth={false}
+      showSocialAuth={true}
       showPasswordReset={false}
       useLocalUrls={useLocalUrls}
       onSubmit={(payload) => void handleSubmit(payload)}
+      onSocialAuth={handleSocialAuth}
       onContinueAuthenticated={() => navigateTarget(redirectTo)}
       onSignOut={() => void signOut()}
       onNavigate={navigateTarget}

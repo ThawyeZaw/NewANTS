@@ -2,11 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { D1Database } from '@cloudflare/workers-types';
-import { describe, expect, it } from 'vitest';
-import { ApiErrorResponseSchema, AuthSessionBundleSchema } from '@ants/shared-types';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ApiErrorResponseSchema,
+  AuthProvidersStatusDtoSchema,
+  AuthSessionBundleSchema,
+} from '@ants/shared-types';
 import {
   ANTS_SSO_COOKIE_NAME,
   BETTER_AUTH_SESSION_COOKIE_NAME,
+  OAUTH_STATE_COOKIE_NAME,
 } from '../auth/cookies';
 import { createApiApp, type ApiBindings } from '../index';
 
@@ -831,5 +836,384 @@ describe('@ants/api — Better Auth Drizzle D1 & Cross-Subdomain SSO [THAW-1.5]'
     expect(ApiErrorResponseSchema.parse(await blockedSignup.json()).error.code).toBe(
       'TOO_MANY_REQUESTS'
     );
+  });
+});
+
+describe('@ants/api — Google OAuth 2.0 + PKCE + Cross-Subdomain SSO', () => {
+  it('reports Google OAuth & Email Delivery status via GET /api/auth/providers and fails closed when secrets are unset', async () => {
+    const { d1 } = createInMemoryD1Database();
+    const api = createApiApp();
+
+    const unconfiguredEnv: ApiBindings = {
+      DB: d1,
+      ENVIRONMENT: 'production',
+      COOKIE_DOMAIN: '.the-ants.org',
+      BETTER_AUTH_SECRET: 'prod-secret-key-at-least-32-chars!',
+    };
+
+    const providersOffRes = await api.request(
+      'https://api.the-ants.org/api/auth/providers',
+      {},
+      unconfiguredEnv
+    );
+    expect(providersOffRes.status).toBe(200);
+    const providersOffBody = (await providersOffRes.json()) as { ok: boolean; data: unknown };
+    expect(providersOffBody.ok).toBe(true);
+    expect(AuthProvidersStatusDtoSchema.parse(providersOffBody.data)).toEqual({
+      emailPassword: true,
+      google: { configured: false },
+      emailDelivery: { configured: false },
+    });
+
+    // Browser navigation fails closed with a clean redirect back to Flow /login
+    const browserStartRes = await api.request(
+      'https://api.the-ants.org/api/auth/oauth/google/start?app=flow&redirect=%2Ftimetable',
+      { headers: { Accept: 'text/html' } },
+      unconfiguredEnv
+    );
+    expect(browserStartRes.status).toBe(302);
+    expect(browserStartRes.headers.get('location')).toBe(
+      'https://flow.the-ants.org/login?oauth_error=oauth_not_configured&redirect=https%3A%2F%2Fflow.the-ants.org%2Ftimetable'
+    );
+
+    // JSON client receives structured 503
+    const jsonStartRes = await api.request(
+      'https://api.the-ants.org/api/auth/oauth/google/start?app=study',
+      { headers: { Accept: 'application/json' } },
+      unconfiguredEnv
+    );
+    expect(jsonStartRes.status).toBe(503);
+    expect(ApiErrorResponseSchema.parse(await jsonStartRes.json()).error.code).toBe(
+      'OAUTH_NOT_CONFIGURED'
+    );
+  });
+
+  it('completes Google OAuth PKCE flow for a new user, provisions D1 profile, sets .the-ants.org cookies, and blocks state replay', async () => {
+    const { d1, sqlite } = createInMemoryD1Database();
+    const api = createApiApp();
+    const env: ApiBindings = {
+      DB: d1,
+      ENVIRONMENT: 'production',
+      COOKIE_DOMAIN: '.the-ants.org',
+      BETTER_AUTH_URL: 'https://api.the-ants.org',
+      BETTER_AUTH_SECRET: 'prod-secret-key-at-least-32-chars!',
+      GOOGLE_CLIENT_ID: 'google-client-id-123',
+      GOOGLE_CLIENT_SECRET: 'google-client-secret-xyz',
+    };
+
+    const providersOnRes = await api.request('https://api.the-ants.org/api/auth/providers', {}, env);
+    expect(providersOnRes.status).toBe(200);
+    const providersOn = AuthProvidersStatusDtoSchema.parse(
+      ((await providersOnRes.json()) as { data: unknown }).data
+    );
+    expect(providersOn.google.configured).toBe(true);
+
+    // 1. Start OAuth flow (with untrusted redirect sanitized safely back to study origin)
+    const startRes = await api.request(
+      'https://api.the-ants.org/api/auth/oauth/google/start?app=study&redirect=%2Fcurriculum',
+      { headers: { 'cf-connecting-ip': '10.0.0.1' } },
+      env
+    );
+    expect(startRes.status).toBe(302);
+    const authLocation = startRes.headers.get('location') ?? '';
+    const authUrl = new URL(authLocation);
+    expect(authUrl.origin).toBe('https://accounts.google.com');
+    expect(authUrl.searchParams.get('client_id')).toBe('google-client-id-123');
+    expect(authUrl.searchParams.get('redirect_uri')).toBe(
+      'https://api.the-ants.org/api/auth/callback/google'
+    );
+    expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    const state = authUrl.searchParams.get('state') ?? '';
+    expect(state.length).toBeGreaterThan(16);
+
+    const startCookies = getSetCookies(startRes.headers);
+    const stateCookieVal = extractCookieValue(startCookies, OAUTH_STATE_COOKIE_NAME);
+    expect(stateCookieVal).toBeTruthy();
+
+    // 2. Callback with mocked Google token + userinfo endpoints
+    let capturedCodeVerifier: string | null = null;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://oauth2.googleapis.com/token') {
+        const params = new URLSearchParams(String(init?.body ?? ''));
+        capturedCodeVerifier = params.get('code_verifier');
+        expect(params.get('code')).toBe('google-auth-code-001');
+        expect(params.get('redirect_uri')).toBe(
+          'https://api.the-ants.org/api/auth/callback/google'
+        );
+        return new Response(
+          JSON.stringify({
+            access_token: 'ya29.mock-access-token',
+            refresh_token: '1//mock-refresh-token',
+            id_token: 'mock-id-token',
+            expires_in: 3600,
+            scope: 'openid email profile',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url === 'https://openidconnect.googleapis.com/v1/userinfo') {
+        return new Response(
+          JSON.stringify({
+            sub: 'google-sub-999',
+            email: 'MiloScholar@gmail.com',
+            email_verified: true,
+            name: 'Milo Scholar',
+            picture: 'https://lh3.googleusercontent.com/a/mock-avatar',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    try {
+      const callbackRes = await api.request(
+        `https://api.the-ants.org/api/auth/callback/google?code=google-auth-code-001&state=${encodeURIComponent(state)}`,
+        {
+          headers: {
+            Cookie: `${OAUTH_STATE_COOKIE_NAME}=${stateCookieVal}`,
+            'cf-connecting-ip': '10.0.0.1',
+            'User-Agent': 'Vitest-OAuth/1.0',
+          },
+        },
+        env
+      );
+
+      expect(callbackRes.status).toBe(302);
+      expect(callbackRes.headers.get('location')).toBe('https://study.the-ants.org/curriculum');
+      expect(capturedCodeVerifier).toBeTruthy();
+
+      const callbackCookies = getSetCookies(callbackRes.headers);
+      const clearedStateCookie = callbackCookies.find((line) =>
+        line.startsWith(`${OAUTH_STATE_COOKIE_NAME}=`)
+      );
+      expect(clearedStateCookie).toContain('Max-Age=0');
+
+      const sessionCookie = callbackCookies.find((line) =>
+        line.startsWith(`${BETTER_AUTH_SESSION_COOKIE_NAME}=`)
+      );
+      const bridgeCookie = callbackCookies.find((line) =>
+        line.startsWith(`${ANTS_SSO_COOKIE_NAME}=`)
+      );
+      expect(sessionCookie).toContain('Domain=.the-ants.org');
+      expect(sessionCookie).toContain('HttpOnly');
+      expect(sessionCookie).toContain('Secure');
+      expect(bridgeCookie).toContain('Domain=.the-ants.org');
+
+      // Verify D1 user, Google account, and profile rows
+      const userRow = sqlite
+        .prepare('SELECT id, email, email_verified, username FROM user WHERE email = ?')
+        .get('miloscholar@gmail.com') as
+        | { id: string; email: string; email_verified: number; username: string }
+        | undefined;
+      expect(userRow?.email_verified).toBe(1);
+      expect(userRow?.username).toBe('miloscholar');
+
+      const accountRow = sqlite
+        .prepare('SELECT provider_id, account_id FROM account WHERE user_id = ?')
+        .get(userRow!.id) as { provider_id: string; account_id: string } | undefined;
+      expect(accountRow).toEqual({
+        provider_id: 'google',
+        account_id: 'google-sub-999',
+      });
+
+      // Verify session works across subdomains
+      const cookieHeader = buildCookieHeaderFromSetCookies(
+        callbackCookies.filter((line) => !line.startsWith(`${OAUTH_STATE_COOKIE_NAME}=`))
+      );
+      const sessionRes = await api.request(
+        'https://api.the-ants.org/api/auth/get-session',
+        { headers: { Cookie: cookieHeader } },
+        env
+      );
+      expect(sessionRes.status).toBe(200);
+      const bundle = AuthSessionBundleSchema.parse(
+        ((await sessionRes.json()) as { data: unknown }).data
+      );
+      expect(bundle.user.emailVerified).toBe(true);
+      expect(bundle.profile.preferredApp).toBe('study');
+
+      // 3. Replaying the same state must fail with invalid_state
+      const replayRes = await api.request(
+        `https://api.the-ants.org/api/auth/callback/google?code=google-auth-code-001&state=${encodeURIComponent(state)}`,
+        {
+          headers: {
+            Cookie: `${OAUTH_STATE_COOKIE_NAME}=${stateCookieVal}`,
+            'cf-connecting-ip': '10.0.0.1',
+          },
+        },
+        env
+      );
+      expect(replayRes.status).toBe(302);
+      expect(replayRes.headers.get('location')).toContain('oauth_error=invalid_state');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('links verified-email Google login to an existing password user without clobbering credential password, and rejects unverified emails / evil redirects / CSRF mismatches', async () => {
+    const { d1, sqlite } = createInMemoryD1Database();
+    const api = createApiApp();
+    const env: ApiBindings = {
+      DB: d1,
+      COOKIE_DOMAIN: 'localhost',
+      BETTER_AUTH_SECRET: 'test-secret-for-ants-ecosystem-001',
+      GOOGLE_CLIENT_ID: 'google-client-id-local',
+      GOOGLE_CLIENT_SECRET: 'google-client-secret-local',
+    };
+
+    // Create existing email/password user first
+    const signUpRes = await api.request(
+      'http://localhost:8787/api/auth/sign-up/email',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Thorin',
+          email: 'thorin@the-ants.org',
+          password: 'OriginalPassword123!',
+          academicTrack: 'ial',
+          rememberMe: true,
+        }),
+      },
+      env
+    );
+    expect(signUpRes.status).toBe(201);
+    const existingBundle = AuthSessionBundleSchema.parse(
+      ((await signUpRes.json()) as { data: unknown }).data
+    );
+    expect(existingBundle.user.emailVerified).toBe(false);
+
+    // Start Google OAuth with an untrusted external redirect (must sanitize back to localhost:3002/)
+    const startRes = await api.request(
+      'http://localhost:8787/api/auth/oauth/google/start?app=flow&redirect=https%3A%2F%2Fevil.example.com%2Fphish',
+      {},
+      env
+    );
+    expect(startRes.status).toBe(302);
+    const authUrl = new URL(startRes.headers.get('location') ?? '');
+    const state = authUrl.searchParams.get('state') ?? '';
+    const stateCookieVal = extractCookieValue(getSetCookies(startRes.headers), OAUTH_STATE_COOKIE_NAME);
+
+    // CSRF mismatch check (wrong cookie)
+    const csrfMismatchRes = await api.request(
+      `http://localhost:8787/api/auth/callback/google?code=abc&state=${encodeURIComponent(state)}&app=flow`,
+      { headers: { Cookie: `${OAUTH_STATE_COOKIE_NAME}=forged.cookie` } },
+      env
+    );
+    expect(csrfMismatchRes.status).toBe(302);
+    expect(csrfMismatchRes.headers.get('location')).toBe(
+      'http://localhost:3002/login?oauth_error=invalid_state'
+    );
+
+    // Start a fresh valid state for linking test
+    const start2 = await api.request(
+      'http://localhost:8787/api/auth/oauth/google/start?app=flow&redirect=https%3A%2F%2Fevil.example.com%2Fphish',
+      {},
+      env
+    );
+    const state2 = new URL(start2.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const stateCookie2 = extractCookieValue(getSetCookies(start2.headers), OAUTH_STATE_COOKIE_NAME);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ access_token: 'tok-link-1', expires_in: 3600 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          sub: 'google-sub-thorin',
+          email: 'thorin@the-ants.org',
+          email_verified: true,
+          name: 'Thorin',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    try {
+      const linkCallback = await api.request(
+        `http://localhost:8787/api/auth/callback/google?code=code-link&state=${encodeURIComponent(state2)}`,
+        { headers: { Cookie: `${OAUTH_STATE_COOKIE_NAME}=${stateCookie2}` } },
+        env
+      );
+      expect(linkCallback.status).toBe(302);
+      // Untrusted redirect sanitized to Flow origin root
+      expect(linkCallback.headers.get('location')).toBe('http://localhost:3002/');
+
+      const accounts = sqlite
+        .prepare('SELECT provider_id FROM account WHERE user_id = ? ORDER BY provider_id ASC')
+        .all(existingBundle.user.id) as Array<{ provider_id: string }>;
+      expect(accounts.map((a) => a.provider_id)).toEqual(['credential', 'google']);
+
+      // Original email/password sign-in still works!
+      const passwordSignIn = await api.request(
+        'http://localhost:8787/api/auth/sign-in/email',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: 'thorin@the-ants.org',
+            password: 'OriginalPassword123!',
+          }),
+        },
+        env
+      );
+      expect(passwordSignIn.status).toBe(200);
+      const signedInBundle = AuthSessionBundleSchema.parse(
+        ((await passwordSignIn.json()) as { data: unknown }).data
+      );
+      expect(signedInBundle.user.id).toBe(existingBundle.user.id);
+      expect(signedInBundle.user.emailVerified).toBe(true);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    expect(stateCookieVal).toBeTruthy();
+
+    // Unverified Google email must be rejected
+    const start3 = await api.request(
+      'http://localhost:8787/api/auth/oauth/google/start?app=study',
+      {},
+      env
+    );
+    const state3 = new URL(start3.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const stateCookie3 = extractCookieValue(getSetCookies(start3.headers), OAUTH_STATE_COOKIE_NAME);
+
+    const fetchUnverified = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ access_token: 'tok-unverified' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          sub: 'google-sub-unverified',
+          email: 'unverified@gmail.com',
+          email_verified: false,
+          name: 'Unverified',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    try {
+      const unverifiedRes = await api.request(
+        `http://localhost:8787/api/auth/callback/google?code=code-u&state=${encodeURIComponent(state3)}`,
+        { headers: { Cookie: `${OAUTH_STATE_COOKIE_NAME}=${stateCookie3}` } },
+        env
+      );
+      expect(unverifiedRes.status).toBe(302);
+      expect(unverifiedRes.headers.get('location')).toBe(
+        'http://localhost:3001/login?oauth_error=email_unverified'
+      );
+    } finally {
+      fetchUnverified.mockRestore();
+    }
   });
 });

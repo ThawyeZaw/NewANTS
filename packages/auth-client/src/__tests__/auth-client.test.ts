@@ -10,15 +10,18 @@ import {
   DEFAULT_PROD_API_URL,
   buildCrossSubdomainAppUrl,
   buildCrossSubdomainLoginUrl,
+  buildGoogleOAuthStartUrl,
   computeRoleCapabilities,
   createAuthClient,
   evaluateRouteAccess,
   evaluateServerRouteAccess,
   fetchWithRetry,
+  formatOAuthErrorCode,
   getEcosystemRouteRequirement,
   getServerSession,
   resolveApiBaseUrl,
   resolveAppOrigin,
+  resolveCanonicalOAuthApiBaseUrl,
   resolvePostAuthRedirect,
   sanitizeRedirectTarget,
   useRole,
@@ -519,5 +522,42 @@ describe('@ants/auth-client — Roles, Access Matrix, Hooks & AuthGuard SSR [THA
     );
     await expect(pendingAbort).rejects.toThrow('Failed to fetch');
     expect(abortAttempts).toBe(1);
+  });
+
+  it('builds canonical Google OAuth start URLs and maps OAuth error codes cleanly', () => {
+    expect(
+      resolveCanonicalOAuthApiBaseUrl('same-origin', 'study.the-ants.org')
+    ).toBe('https://api.the-ants.org');
+    expect(
+      resolveCanonicalOAuthApiBaseUrl(undefined, 'ants-flow.thawyezaw.workers.dev')
+    ).toBe('https://ants-api.thawyezaw.workers.dev');
+    expect(
+      resolveCanonicalOAuthApiBaseUrl(undefined, 'localhost')
+    ).toBe('http://localhost:8787');
+
+    expect(
+      buildGoogleOAuthStartUrl({
+        app: 'flow',
+        redirectTo: '/timetable',
+        currentHostname: 'localhost',
+      })
+    ).toBe('http://localhost:8787/api/auth/oauth/google/start?app=flow&redirect=%2Ftimetable');
+
+    expect(
+      buildGoogleOAuthStartUrl({
+        app: 'study',
+        redirectTo: 'https://study.the-ants.org/curriculum',
+        apiBaseUrl: 'same-origin',
+        currentHostname: 'study.the-ants.org',
+      })
+    ).toBe(
+      'https://api.the-ants.org/api/auth/oauth/google/start?app=study&redirect=https%3A%2F%2Fstudy.the-ants.org%2Fcurriculum'
+    );
+
+    expect(formatOAuthErrorCode('oauth_not_configured')).toContain('not configured');
+    expect(formatOAuthErrorCode('access_denied')).toContain('cancelled');
+    expect(formatOAuthErrorCode('invalid_state')).toContain('expired');
+    expect(formatOAuthErrorCode('email_unverified')).toContain('verified');
+    expect(formatOAuthErrorCode(null)).toBeNull();
   });
 });

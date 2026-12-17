@@ -8,6 +8,7 @@ import { signSessionToken, verifySignedSessionToken } from './crypto';
 
 export const BETTER_AUTH_SESSION_COOKIE_NAME = 'better-auth.session_token';
 export const ANTS_SSO_COOKIE_NAME = 'ants_sso_session';
+export const OAUTH_STATE_COOKIE_NAME = 'ants_oauth_state';
 export const SESSION_TTL_REMEMBER_SECONDS = 60 * 60 * 24 * 30;
 export const SESSION_TTL_SHORT_SECONDS = 60 * 60 * 12;
 
@@ -90,13 +91,17 @@ function formatSetCookieAttributeSuffix(policy: CookiePolicy, maxAgeSeconds: num
   return parts.join('; ');
 }
 
-function buildSsoBridgePayload(bundle: AuthSessionBundle, rememberMe: boolean): string {
+function buildSsoBridgePayload(
+  bundle: AuthSessionBundle,
+  rememberMe: boolean,
+  authMethod: 'email' | 'google' = 'email'
+): string {
   const { user, session, profile } = bundle;
   const payload = {
     version: 1 as const,
     status: 'authenticated' as const,
     username: profile.username,
-    authMethod: 'email' as const,
+    authMethod,
     rememberMe,
     signedInAtIso: session.createdAt,
     user: {
@@ -131,6 +136,7 @@ export interface BuildAuthCookiesOptions {
   secret: string;
   maxAgeSeconds: number;
   rememberMe: boolean;
+  authMethod?: 'email' | 'google';
   user: AuthUserDto;
   session: AuthSessionDto;
   profile: AuthProfileSummaryDto;
@@ -156,7 +162,8 @@ export async function buildAuthSetCookieHeaders(
       session: options.session,
       profile: options.profile,
     },
-    options.rememberMe
+    options.rememberMe,
+    options.authMethod ?? 'email'
   );
   const bridgeAttrs = formatSetCookieAttributeSuffix(options.policy, options.maxAgeSeconds, false);
   const ssoBridgeCookie = `${ANTS_SSO_COOKIE_NAME}=${bridgeValue}; ${bridgeAttrs}`;
@@ -226,4 +233,49 @@ export async function extractSessionTokenFromRequest(
   }
 
   return null;
+}
+
+/**
+ * Builds an `HttpOnly` signed OAuth CSRF state cookie (`ants_oauth_state`).
+ * Note: For OAuth redirects across external Google login, `SameSite=Lax` works in all top-level GET navigations.
+ */
+export async function buildOAuthStateSetCookieHeader(
+  rawState: string,
+  secret: string,
+  policy: CookiePolicy,
+  maxAgeSeconds = 600
+): Promise<string> {
+  const signedState = await signSessionToken(rawState, secret);
+  const encoded = encodeURIComponent(signedState);
+  const sameSite: 'Lax' | 'None' = policy.sameSite === 'None' ? 'None' : 'Lax';
+  const parts = [
+    `Path=${policy.path}`,
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+    ...(policy.domain ? [`Domain=${policy.domain}`] : []),
+    'HttpOnly',
+    ...(policy.secure ? ['Secure'] : []),
+    `SameSite=${sameSite}`,
+  ];
+  return `${OAUTH_STATE_COOKIE_NAME}=${encoded}; ${parts.join('; ')}`;
+}
+
+/**
+ * Clears the temporary `ants_oauth_state` cookie after callback verification.
+ */
+export function buildClearOAuthStateSetCookieHeader(policy: CookiePolicy): string {
+  const attrs = formatSetCookieAttributeSuffix(policy, 0, true);
+  return `${OAUTH_STATE_COOKIE_NAME}=; ${attrs}`;
+}
+
+/**
+ * Extracts and verifies the signed OAuth state token from `ants_oauth_state`.
+ */
+export async function extractOAuthStateFromRequest(
+  request: Request,
+  secret: string
+): Promise<string | null> {
+  const cookies = parseCookieHeader(request.headers.get('cookie'));
+  const signedValue = cookies.get(OAUTH_STATE_COOKIE_NAME);
+  if (!signedValue) return null;
+  return verifySignedSessionToken(signedValue, secret);
 }

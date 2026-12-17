@@ -226,3 +226,42 @@ export async function verifySignedSessionToken(
   const expectedSig = await computeHmacSha256(token, secret);
   return constantTimeEqual(providedSig, expectedSig) ? token : null;
 }
+
+/**
+ * Computes a lowercase hex SHA-256 digest of a UTF-8 string.
+ */
+export async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', textEncoder.encode(input));
+  return bytesToHex(new Uint8Array(digest));
+}
+
+/**
+ * Computes a base64url-encoded SHA-256 digest (used for OAuth PKCE S256 code_challenge).
+ */
+export async function sha256Base64Url(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', textEncoder.encode(input));
+  return bytesToBase64Url(new Uint8Array(digest));
+}
+
+/**
+ * Constant-time UTF-8 string comparison for CSRF state and token checks.
+ */
+export function constantTimeEqualStrings(a: string, b: string): boolean {
+  const aBytes = textEncoder.encode(a);
+  const bBytes = textEncoder.encode(b);
+  return constantTimeEqual(aBytes, bBytes);
+}
+
+/**
+ * Generates an RFC 7636 PKCE verifier and S256 challenge pair.
+ */
+export async function generatePkcePair(): Promise<{
+  codeVerifier: string;
+  codeChallenge: string;
+}> {
+  const verifierBytes = new Uint8Array(new ArrayBuffer(32));
+  crypto.getRandomValues(verifierBytes);
+  const codeVerifier = bytesToBase64Url(verifierBytes);
+  const codeChallenge = await sha256Base64Url(codeVerifier);
+  return { codeVerifier, codeChallenge };
+}

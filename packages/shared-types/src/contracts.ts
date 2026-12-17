@@ -888,6 +888,17 @@ export const AuthSessionBundleSchema = z.object({
 });
 export type AuthSessionBundle = z.infer<typeof AuthSessionBundleSchema>;
 
+export const AuthProvidersStatusDtoSchema = z.object({
+  emailPassword: z.boolean(),
+  google: z.object({
+    configured: z.boolean(),
+  }),
+  emailDelivery: z.object({
+    configured: z.boolean(),
+  }),
+});
+export type AuthProvidersStatusDto = z.infer<typeof AuthProvidersStatusDtoSchema>;
+
 // ============================================================================
 // Private R2 Object Storage Proxy Contracts (`@ants/api` /api/storage/*)
 // ============================================================================

@@ -61,7 +61,7 @@ export class AuthServiceError extends Error {
   }
 }
 
-interface TrackPreset {
+export interface TrackPreset {
   role: UserRole;
   roles: UserRole[];
   headline: string;
@@ -70,7 +70,7 @@ interface TrackPreset {
   activeBoardId: CurriculumBoardId;
 }
 
-const TRACK_PRESETS: Record<AcademicTrackOption, TrackPreset> = {
+export const TRACK_PRESETS: Record<AcademicTrackOption, TrackPreset> = {
   igcse: {
     role: 'student',
     roles: ['student'],
@@ -105,7 +105,7 @@ const TRACK_PRESETS: Record<AcademicTrackOption, TrackPreset> = {
   },
 };
 
-function sanitizeUsernameFromEmail(email: string): string {
+export function sanitizeUsernameFromEmail(email: string): string {
   const localPart = (email.split('@')[0] ?? 'scholar').toLowerCase();
   const normalized = localPart
     .replace(/[^a-z0-9_]+/g, '_')
@@ -134,7 +134,7 @@ async function isUsernameTaken(
   return existingUser.length > 0 || existingProfile.length > 0;
 }
 
-async function resolveUniqueUsername(
+export async function resolveUniqueUsername(
   db: ReturnType<typeof createDb>,
   email: string,
   requestedUsername?: string
@@ -167,7 +167,7 @@ async function resolveUniqueUsername(
   return `${base.slice(0, 14)}_${generateEntityId('u').slice(-8)}`;
 }
 
-function mapUserDto(row: typeof user.$inferSelect): AuthUserDto {
+export function mapUserDto(row: typeof user.$inferSelect): AuthUserDto {
   const roles = parseRolesJson(row.roles, row.role);
   return {
     id: row.id,
@@ -459,7 +459,7 @@ export async function signUpWithEmail(
   };
 }
 
-async function loadOrProvisionProfileSummary(
+export async function loadOrProvisionProfileSummary(
   db: ReturnType<typeof createDb>,
   userRow: typeof user.$inferSelect
 ): Promise<AuthProfileSummaryDto> {
