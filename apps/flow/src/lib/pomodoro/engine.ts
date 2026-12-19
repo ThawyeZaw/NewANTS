@@ -168,7 +168,7 @@ export const DEFAULT_POMODORO_SETTINGS: PomodoroSettings = {
   },
   appearance: {
     mode: 'light',
-    accent: 'amber',
+    accent: 'ocean',
     font: 'jakarta',
   },
   focus: {

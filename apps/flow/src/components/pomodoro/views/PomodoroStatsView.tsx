@@ -137,28 +137,28 @@ export function PomodoroStatsView({
           Summary
         </h2>
         <dl className="grid grid-cols-3 divide-x divide-border">
-          <div className="pr-4">
-            <dt className="text-sm text-foreground-muted">Today</dt>
-            <dd className="mt-1 font-mono text-3xl font-semibold tabular-nums tracking-[-0.03em] text-foreground">
+          <div className="min-w-0 pr-2.5 sm:pr-4">
+            <dt className="text-xs text-foreground-muted sm:text-sm">Today</dt>
+            <dd className="mt-1 font-mono text-xl font-semibold tabular-nums tracking-[-0.03em] text-foreground sm:text-3xl">
               {summary.todayPomodoros}
-              <span className="text-lg text-foreground-subtle">/{dailyGoal}</span>
+              <span className="text-sm text-foreground-subtle sm:text-lg">/{dailyGoal}</span>
             </dd>
-            <dd className="mt-0.5 text-xs text-foreground-muted">{formatDuration(summary.todayFocusMinutes)} focused</dd>
+            <dd className="mt-0.5 text-[11px] leading-snug text-foreground-muted sm:text-xs">{formatDuration(summary.todayFocusMinutes)} focused</dd>
           </div>
-          <div className="px-4">
-            <dt className="text-sm text-foreground-muted">This week</dt>
-            <dd className="mt-1 font-mono text-3xl font-semibold tabular-nums tracking-[-0.03em] text-foreground">
+          <div className="min-w-0 px-2.5 sm:px-4">
+            <dt className="text-xs text-foreground-muted sm:text-sm">This week</dt>
+            <dd className="mt-1 font-mono text-xl font-semibold tabular-nums tracking-[-0.03em] text-foreground sm:text-3xl">
               {formatDuration(summary.weekFocusMinutes)}
             </dd>
-            <dd className="mt-0.5 text-xs text-foreground-muted">{summary.weekPomodoros} sessions</dd>
+            <dd className="mt-0.5 text-[11px] leading-snug text-foreground-muted sm:text-xs">{summary.weekPomodoros} sessions</dd>
           </div>
-          <div className="pl-4">
-            <dt className="text-sm text-foreground-muted">Streak</dt>
-            <dd className="mt-1 font-mono text-3xl font-semibold tabular-nums tracking-[-0.03em] text-foreground">
+          <div className="min-w-0 pl-2.5 sm:pl-4">
+            <dt className="text-xs text-foreground-muted sm:text-sm">Streak</dt>
+            <dd className="mt-1 font-mono text-xl font-semibold tabular-nums tracking-[-0.03em] text-foreground sm:text-3xl">
               {summary.currentStreak}
-              <span className="text-lg text-foreground-subtle"> {summary.currentStreak === 1 ? 'day' : 'days'}</span>
+              <span className="text-sm text-foreground-subtle sm:text-lg"> {summary.currentStreak === 1 ? 'day' : 'days'}</span>
             </dd>
-            <dd className="mt-0.5 text-xs text-foreground-muted">Best {summary.bestStreak}</dd>
+            <dd className="mt-0.5 text-[11px] leading-snug text-foreground-muted sm:text-xs">Best {summary.bestStreak}</dd>
           </div>
         </dl>
       </section>
@@ -216,15 +216,15 @@ export function PomodoroStatsView({
         ) : (
           <ul className="divide-y divide-border border-y border-border">
             {recent.map((r) => (
-              <li key={r.id} className="flex items-center gap-4 py-3 text-sm">
+              <li key={r.id} className="flex items-start gap-3 py-3 text-sm sm:items-center sm:gap-4">
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'h-2 w-2 shrink-0 rounded-full',
+                    'mt-1.5 h-2 w-2 shrink-0 rounded-full sm:mt-0',
                     r.phase !== 'work' ? 'bg-success' : r.completed ? 'bg-primary' : 'bg-border-hover'
                   )}
                 />
-                <span className="min-w-0 flex-1 truncate text-foreground">
+                <span className="min-w-0 flex-1 break-words leading-snug text-foreground sm:truncate">
                   {r.phase === 'work' ? r.taskTitle ?? 'Focus' : PHASE_LABELS[r.phase]}
                   {!r.completed && <span className="text-foreground-muted"> (stopped early)</span>}
                 </span>

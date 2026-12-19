@@ -1,33 +1,38 @@
 ---
 name: Flow by The ANTs
-description: Dual-theme academic productivity studio pairing Stitch Slate Light and Obsidian Amber Dark tokens across Timetable, Tasks, Pomodoro, and Account views.
+description: Dual-theme academic productivity studio pairing Oxford Cobalt Academic Light and Midnight Cobalt Studio Dark tokens across Timetable, Tasks, Pomodoro, and Account views.
 colors:
-  light-background: "#f6f5f2"
+  light-background: "#f7f8fa"
   light-surface-card: "#ffffff"
-  light-surface-inset: "#edeae4"
-  light-foreground: "#1e293b"
-  light-foreground-muted: "#526071"
-  light-border: "#e7e5e0"
-  light-primary: "#d97706"
-  light-primary-solid: "#d97706"
-  light-primary-tint: "#fef3c7"
-  light-on-primary-tint: "#92400e"
-  light-success: "#059669"
+  light-surface-inset: "#e8edf4"
+  light-foreground: "#111827"
+  light-foreground-muted: "#4b5563"
+  light-border: "#d0d8e5"
+  light-primary: "#1d4ed8"
+  light-primary-solid: "#1d4ed8"
+  light-primary-tint: "#eff6ff"
+  light-on-primary-tint: "#1e40af"
+  light-secondary: "#f4d35e"
+  light-secondary-tint: "#fdf8e1"
+  light-on-secondary-tint: "#714b06"
+  light-success: "#047857"
   light-success-tint: "#ecfdf5"
   light-on-success-tint: "#065f46"
-  light-destructive: "#e11d48"
-  dark-background: "#14161b"
-  dark-surface-card: "#1f222a"
-  dark-surface-inset: "#111317"
-  dark-foreground: "#e2e8f0"
-  dark-foreground-muted: "#d5c3b1"
-  dark-primary: "#d97706"
-  dark-primary-hover: "#f59e0b"
-  dark-on-primary: "#14161b"
-  dark-on-primary-tint: "#fde68a"
-  dark-success: "#10b981"
-  dark-on-success-tint: "#6ee7b7"
-  dark-destructive: "#f43f5e"
+  light-destructive: "#be123c"
+  dark-background: "#111827"
+  dark-surface-card: "#1a2234"
+  dark-surface-inset: "#0d1320"
+  dark-foreground: "#f7f8fa"
+  dark-foreground-muted: "#cbd5e1"
+  dark-primary: "#60a5fa"
+  dark-primary-hover: "#93c5fd"
+  dark-on-primary: "#111827"
+  dark-on-primary-tint: "#dbeafe"
+  dark-secondary: "#f4d35e"
+  dark-on-secondary-tint: "#fdf3c7"
+  dark-success: "#34d399"
+  dark-on-success-tint: "#a7f3d0"
+  dark-destructive: "#fb7185"
 typography:
   display:
     fontFamily: "Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, sans-serif"
@@ -101,38 +106,38 @@ components:
 
 ## Overview
 
-**Creative North Star: "The Editorial Obsidian & Amber Sanctuary"**
+**Creative North Star: "Oxford Cobalt & Honey Gold Sanctuary"**
 
-Flow translates The ANTs' paired Stitch aesthetic (*The ANTs Academic System* in Light mode and *Amber Academic Studio* in Dark mode) into an `Operate` workspace built for high-frequency planning, deep Pomodoro execution, weekly tutoring availability painting, and public member portfolios. Surfaces prioritize calm scannability over chrome: crisp warm-paper sheets (`#f6f5f2` / `#ffffff`) hold daytime study clarity, while deep studio charcoal surfaces (`#14161b` / `#1f222a`) pair with amber accents (`#f59e0b`) for late-night revision sessions without glare.
+Flow translates The ANTs' paired Stitch aesthetic (**Oxford Cobalt Academic** in Light mode and **Midnight Cobalt Studio** in Dark mode) into an `Operate` workspace built for high-frequency planning, deep Pomodoro execution, weekly tutoring availability painting, and public member portfolios. Surfaces prioritize calm scannability and **Crisp Hairline Minimalism**: clean cool-paper sheets (`#f7f8fa` / `#ffffff`) hold daytime clarity, while midnight slate surfaces (`#111827` / `#1a2234`) pair with luminous cobalt (`#60a5fa`) and honey gold (`#f4d35e`) for late-night revision sessions without glare.
 
-User-selectable accent presets (`amber`, `ocean`, `forest`, `rose`, `violet`) override `--primary`, `--primary-hover`, `--primary-tint`, and `--on-primary-tint` via `[data-accent]` attributes while automatically preserving `--primary-solid` accessible contrast on solid fills.
+User-selectable accent presets (`ocean` default, `amber`, `forest`, `rose`, `violet`) override `--primary`, `--primary-hover`, `--primary-solid`, `--primary-tint`, `--on-primary-tint`, and `--ring` via `[data-accent]` attributes while preserving WCAG AA (`>= 4.5:1`) contrast against the Light `#f7f8fa` and Dark `#111827` canvases.
 
 **Key Characteristics:**
-- Paired semantic CSS custom properties toggled explicitly via `data-theme="light" | "dark"` so theme switching works deterministically across components without OS media-query lock-in.
+- Paired semantic CSS custom properties toggled explicitly via `data-theme="light" | "dark"` (plus `@custom-variant dark` in `tokens.css` so Tailwind `dark:` utilities follow manual theme toggles deterministically).
 - Tactile, direct-manipulation surfaces (15-minute Timetable dragging, `P1`–`P4` completion rings, `Sun–Sat` availability brush painting) built with standard accessible HTML/ARIA controls.
-- Strict flat hierarchy: outer section cards own `1px` structural borders, while internal lists, telemetry strips, and switch tables use hairline horizontal/vertical dividers (`border-subtle`) or flat inset wells rather than nested card boxes.
+- Strict flat hierarchy: outer section cards own `1px` hairline structural borders, while internal lists, telemetry strips, and switch tables use hairline horizontal/vertical dividers (`border-subtle`) or flat inset wells rather than nested card boxes.
 
 ## Colors
 
-Semantic palette split across Light (*Editorial Academic*) and Dark (*Amber Studio*) surfaces, reserving vibrant accent fills strictly for primary actions, selected brushes, and verified states.
+Semantic palette split across Light (**Oxford Cobalt Academic**) and Dark (**Midnight Cobalt Studio**) surfaces, pairing deep scholarly cobalt with optimistic honey gold.
 
 ### Primary
-- **Scholar Amber Fill (`--primary-solid`)**: Unified `#d97706` across both Light (with `#ffffff` ink) and Dark (with `#14161b` ink, `~5.3:1`). Used for active section tabs, primary CTAs, avatar badges, and checked switches.
-- **Amber Accent (`--primary`)**: Unified `#d97706` across both Light and Dark modes. Used for focus borders, progress bars, inline brand highlights, and focus rings (`rgba(217,119,6,0.18)` Light / `rgba(245,158,11,0.45)` Dark).
-- **Amber Tint Well (`--primary-tint` / `--on-primary-tint`)**: Light `#fef3c7` with `#92400e` ink; Dark `rgba(245,158,11,0.12)` with `#fde68a` ink. Used for `Flexible` tutor slots, category badges, and non-competing secondary inquiry actions.
+- **Oxford Cobalt Fill (`--primary-solid` / `--primary`)**: `#1d4ed8` in Light (with `#ffffff` ink, `6.70:1`) and `#60a5fa` in Dark (with `#111827` ink, `6.98:1`). Hover `#1e40af` Light / `#93c5fd` Dark. Used for active section tabs, primary CTAs, avatar badges, focus rings (`rgba(29, 78, 216, 0.20)` Light / `rgba(96, 165, 250, 0.42)` Dark), and checked switches.
+- **Cobalt Tint Well (`--primary-tint` / `--on-primary-tint`)**: Light `#eff6ff` with `#1e40af` ink (`8.01:1`); Dark `rgba(96, 165, 250, 0.14)` with `#dbeafe` ink. Used for `Flexible` tutor slots, category badges, and non-competing secondary inquiry actions.
 
 ### Secondary
-- **Verified Emerald (`--success` / `--success-tint` / `--on-success-tint`)**: Light `#059669` / `#ecfdf5` / `#065f46`; Dark `#10b981` / `rgba(16,185,129,0.14)` / `#6ee7b7`. Reserved strictly for `Available` tutoring cells, linked Telegram channels, and verified academic credentials.
+- **Honey Gold (`--secondary` / `--secondary-tint` / `--on-secondary-tint`)**: Unified `#f4d35e` across Light (with `#111827` ink, `12.10:1`; tint `#fdf8e1` with `#714b06` ink, `7.26:1`) and Dark (with `#111827` ink, `12.10:1`; tint `rgba(244, 211, 94, 0.14)` with `#fdf3c7` ink). Pairs harmoniously with Milo and streak/achievement highlights.
+- **Verified Emerald (`--success` / `--success-tint` / `--on-success-tint`)**: Light `#047857` / `#ecfdf5` / `#065f46`; Dark `#34d399` / `rgba(52, 211, 153, 0.14)` / `#a7f3d0`. Reserved for `Available` tutoring cells, linked Telegram channels, and verified academic credentials.
 
 ### Tertiary
-- **Urgency Rose (`--destructive` / `--destructive-tint` / `--on-destructive-tint`)**: Light `#e11d48` / `#fff1f2` / `#9f1239`; Dark `#f43f5e` / `rgba(244,63,94,0.14)` / `#fda4af`. Reserved strictly for `P1` urgency markers, exam countdown deadlines, and destructive remove actions.
+- **Urgency Rose (`--destructive` / `--destructive-tint` / `--on-destructive-tint`)**: Light `#be123c` / `#fff1f2` / `#9f1239`; Dark `#fb7185` (with `#111827` ink, `6.59:1`) / `rgba(251, 113, 133, 0.14)` / `#fecdd3`. Reserved for `P1` urgency markers, exam countdown deadlines, and destructive remove actions.
 
 ### Neutral
-- **Ground & Card Surfaces**: Light `#f6f5f2` ground / `#ffffff` card / `#edeae4` inset; Dark `#14161b` deep charcoal ground / `#1f222a` card / `#111317` inset.
-- **Ink & Structural Rules**: Light `#1e293b` ink / `#526071` secondary ink / `#e7e5e0` hairline borders; Dark `#e2e8f0` ink / `#d5c3b1` warm secondary ink / `rgba(255,255,255,0.10)` borders.
+- **Ground & Card Surfaces**: Light `#f7f8fa` ground / `#ffffff` card / `#e8edf4` inset; Dark `#111827` midnight slate ground / `#1a2234` card / `#222c42` elevated / `#0d1320` inset.
+- **Ink & Structural Rules**: Light `#111827` ink / `#4b5563` muted / `#5b6472` subtle / `#d0d8e5` hairline borders (`#9fb0c7` hover); Dark `#f7f8fa` ink / `#cbd5e1` muted / `#94a3b8` subtle / `rgba(247, 248, 250, 0.11)` borders.
 
 ### Named Rules
-- **The Solid-Fill Contrast Rule.** Never fade disabled primary buttons with raw opacity; use `--primary-solid` (unified `#d97706` across Light and Dark) when enabled and neutral inset surface (`--surface-inset` + `--foreground-muted`) when disabled.
+- **The Solid-Fill Contrast Rule.** Never fade disabled primary buttons with raw opacity; use `--primary-solid` (`#1d4ed8` Light / `#60a5fa` Dark) when enabled and neutral inset surface (`--surface-inset` + `--foreground-muted`) when disabled.
 - **The One Primary Action Rule.** Limit each route viewport to a single solid `--primary-solid` CTA for a given intent so companion links or grid actions degrade cleanly to `--primary-tint` chips or outlined controls.
 
 ## Typography
@@ -160,10 +165,10 @@ Split workspace shell (`FlowShellView`) anchored by a sticky 56px top navigation
 
 ## Elevation & Depth
 
-Surfaces rely primarily on sharp `1px` contrast borders (`--border`) and subtle ground-to-card luminance separation (`#f8fafc` -> `#ffffff` Light, `#0b0c0e` -> `#18191e` Dark) with restrained shadow tiers:
+Surfaces rely primarily on sharp `1px` contrast borders (`--border`) and subtle ground-to-card luminance separation (`#f7f8fa` -> `#ffffff` Light, `#111827` -> `#1a2234` Dark) with restrained shadow tiers:
 
-- **Tier 1 (`--shadow-tier-1`):** `0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02)` (Light) / `0 2px 8px rgba(0, 0, 0, 0.35)` (Dark) — standard cards, active segmented buttons.
-- **Tier 2 (`--shadow-tier-2`):** Interactive/elevated hover lift and Obsidian subtle amber edge illumination (`rgba(245, 158, 11, 0.12)`).
+- **Tier 1 (`--shadow-tier-1`):** `0 1px 2px rgba(17, 24, 39, 0.05), 0 1px 1px rgba(17, 24, 39, 0.03)` (Light) / `0 1px 3px rgba(3, 7, 18, 0.35), inset 0 1px 0 rgba(247, 248, 250, 0.03)` (Dark) — standard cards, active segmented buttons.
+- **Tier 2 (`--shadow-tier-2`):** Interactive/elevated hover lift and Midnight Cobalt subtle edge illumination (`rgba(96, 165, 250, 0.10)`).
 - **Tier 3 (`--shadow-tier-3`):** Modals and dropdown menus (`UserMenuView`, `AppSwitcher`, `BlockEditorModalView`).
 
 ## Shapes
@@ -176,7 +181,7 @@ Controlled geometric corners scaling consistently with hierarchy:
 ## Components
 
 ### Buttons
-- **Primary:** `--primary-solid` fill (`#b45309` Light, `#f59e0b` Dark), `#ffffff` / `#0b0c0e` label, `8px` (`md`) or `6px` (`sm`) radius, active press scale (`0.98`), subtle shadow.
+- **Primary:** `--primary-solid` fill (`#1d4ed8` Light, `#60a5fa` Dark), `#ffffff` / `#111827` label, `8px` (`md`) or `6px` (`sm`) radius, active press scale (`0.98`), subtle shadow.
 - **Disabled State:** Neutral `--surface-inset` background, `--border` outline, and `--foreground-muted` text (`opacity: 1`) for unambiguous disabled clarity.
 - **Outline / Secondary / Ghost:** Semantic `--border` outlines or subtle inset hover fills without heavy tint glare.
 
@@ -185,7 +190,7 @@ Controlled geometric corners scaling consistently with hierarchy:
 - Internal item lists (portfolio rows, certifications, preference toggles, visibility rows, persona switchers) divide with `1px solid var(--border-subtle)` horizontal rules—never bordered sub-cards inside a card.
 
 ### Inputs & Switches
-- Inputs sit cleanly on `--surface-card` with `1px` `--border`, crisp placeholder contrast (`--foreground-muted`, `>=4.5:1`), and amber focus outline (`--primary`) + translucent halo (`--ring`).
+- Inputs sit cleanly on `--surface-card` with `1px` `--border`, crisp placeholder contrast (`--foreground-subtle` / `--foreground-muted`, `>=4.5:1`), and Oxford Cobalt focus outline (`--primary`) + translucent halo (`--ring`).
 - Toggle switches expose `role="switch"` with accessible keyboard focus ring and distinct `--primary` checked state.
 
 ### Tutor Slot-Painter & Telegram Handshake
@@ -201,6 +206,6 @@ Controlled geometric corners scaling consistently with hierarchy:
 
 ### Don't:
 - **Don't** nest bordered `surface-card` containers inside parent `Card` blocks or render 4 isolated icon+number KPI boxes where one hairline-divided telemetry strip serves cleanly.
-- **Don't** apply Tailwind `dark:` utilities inside tokens/components without `@custom-variant dark` — always consume CSS custom properties from `packages/ui/src/styles/tokens.css`.
+- **Don't** rely on OS-only dark media queries; consume CSS custom properties from `packages/ui/src/styles/tokens.css` (which binds `@custom-variant dark` to `.dark` and `[data-theme='dark']`).
 - **Don't** import `@ants/db`, `next/*` (inside `@ants/ui`), or server actions inside pure presentational `*View.tsx` components.
 

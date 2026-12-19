@@ -1,53 +1,53 @@
 ---
 name: The ANTs Academic System
 colors:
-  surface: '#faf9f6'
-  surface-dim: '#ded9d0'
-  surface-bright: '#fcfbf9'
+  surface: '#fcfcfd'
+  surface-dim: '#dce3ee'
+  surface-bright: '#ffffff'
   surface-container-lowest: '#ffffff'
-  surface-container-low: '#f4f2ed'
-  surface-container: '#edeae4'
-  surface-container-high: '#e6e2da'
-  surface-container-highest: '#ded9d0'
-  on-surface: '#1e293b'
-  on-surface-variant: '#5c5046'
-  inverse-surface: '#252c38'
-  inverse-on-surface: '#f6f5f2'
-  outline: '#8c7d71'
-  outline-variant: '#d5c8be'
-  surface-tint: '#904d00'
-  primary: '#8d4b00'
+  surface-container-low: '#f1f4f9'
+  surface-container: '#e8edf4'
+  surface-container-high: '#dfe6f0'
+  surface-container-highest: '#d5deeb'
+  on-surface: '#111827'
+  on-surface-variant: '#4b5563'
+  inverse-surface: '#111827'
+  inverse-on-surface: '#f7f8fa'
+  outline: '#64748b'
+  outline-variant: '#cbd5e1'
+  surface-tint: '#1d4ed8'
+  primary: '#1d4ed8'
   on-primary: '#ffffff'
-  primary-container: '#b15f00'
-  on-primary-container: '#fffbff'
-  inverse-primary: '#ffb77d'
-  secondary: '#006c4a'
-  on-secondary: '#ffffff'
-  secondary-container: '#82f5c1'
-  on-secondary-container: '#00714e'
-  tertiary: '#ba0035'
-  on-tertiary: '#ffffff'
-  tertiary-container: '#e21e49'
-  on-tertiary-container: '#fffbff'
-  error: '#ba1a1a'
+  primary-container: '#2563eb'
+  on-primary-container: '#ffffff'
+  inverse-primary: '#60a5fa'
+  secondary: '#f4d35e'
+  on-secondary: '#111827'
+  secondary-container: '#faecc0'
+  on-secondary-container: '#714b06'
+  tertiary: '#f4d35e'
+  on-tertiary: '#111827'
+  tertiary-container: '#faecc0'
+  on-tertiary-container: '#714b06'
+  error: '#be123c'
   on-error: '#ffffff'
-  error-container: '#ffdad6'
-  on-error-container: '#93000a'
-  primary-fixed: '#ffdcc3'
-  primary-fixed-dim: '#ffb77d'
-  on-primary-fixed: '#2f1500'
-  on-primary-fixed-variant: '#6e3900'
-  secondary-fixed: '#85f8c4'
-  secondary-fixed-dim: '#68dba9'
-  on-secondary-fixed: '#002114'
-  on-secondary-fixed-variant: '#005137'
-  tertiary-fixed: '#ffdada'
-  tertiary-fixed-dim: '#ffb3b6'
-  on-tertiary-fixed: '#40000c'
-  on-tertiary-fixed-variant: '#920028'
-  background: '#f6f5f2'
-  on-background: '#1e293b'
-  surface-variant: '#ded9d0'
+  error-container: '#ffe4e6'
+  on-error-container: '#881337'
+  primary-fixed: '#dbeafe'
+  primary-fixed-dim: '#93c5fd'
+  on-primary-fixed: '#1e3a8a'
+  on-primary-fixed-variant: '#1e40af'
+  secondary-fixed: '#faecc0'
+  secondary-fixed-dim: '#edd06b'
+  on-secondary-fixed: '#422006'
+  on-secondary-fixed-variant: '#714b06'
+  tertiary-fixed: '#faecc0'
+  tertiary-fixed-dim: '#edd06b'
+  on-tertiary-fixed: '#451a03'
+  on-tertiary-fixed-variant: '#714b06'
+  background: '#f7f8fa'
+  on-background: '#111827'
+  surface-variant: '#e8edf4'
 typography:
   display-hero:
     fontFamily: Plus Jakarta Sans
@@ -146,27 +146,29 @@ spacing:
 
 The brand personality sits at the intersection of rigorous scholarship, communal diligence, and modern educational momentum. Designed for students, researchers, and educators, the UI fosters sustained focus, intellectual clarity, and active achievement without clinical coldness.
 
-The design movement is **Modern Editorial Academic**—a synthesis of high-order minimalism, structured informational hierarchy, and tactile typographic warmth. It rejects academic clutter in favor of crisp architectural layouts, generous whitespace, deliberate structural borders, and warm golden energy that celebrates curiosity and intellectual breakthroughs.
+The design movement is **Oxford Cobalt Academic** with **Crisp Hairline Minimalism**—a synthesis of scholarly clarity, structured informational hierarchy, and optimistic golden warmth. It rejects academic clutter in favor of crisp architectural layouts, generous whitespace, deliberate `1px` structural borders, and optimistic cobalt + honey-gold energy that bridges rigorous focus with Milo's cheerful personality.
 
 ## Colors
 
-The palette is tuned specifically for sustained daytime readability, high legibility, and targeted semantic emphasis:
+The palette is tuned for sustained daytime readability, WCAG AA (`>= 4.5:1`) legibility, and clear semantic hierarchy:
 
 - **Canvas & Surfaces:**
-  - Base canvas: `#f8fafc` (Slate 50)
+  - Base canvas: `#f7f8fa` (Crisp Cool Paper)
   - Card & Modal elevations: `#ffffff` (Pure White)
-  - Recessed / Inset utility containers: `#f1f5f9` (Slate 100)
+  - Recessed / Inset utility containers: `#e8edf4` (Cool Mist)
 - **Structural Outlines:**
-  - Subtle divider / container borders: `#e2e8f0` (Slate 200)
-  - Interactive / hover borders: `#cbd5e1` (Slate 300)
+  - Subtle internal divider: `#e3e9f2`
+  - Hairline container borders: `#d0d8e5`
+  - Interactive / hover borders: `#9fb0c7`
 - **Typography & Core Content:**
-  - Primary text: `#0f172a` (Slate 900)
-  - Secondary / metadata text: `#475569` (Slate 600)
-  - Tertiary / disabled text: `#94a3b8` (Slate 400)
+  - Primary text: `#111827` (Deep Ink — `16.69:1` on `#F7F8FA`)
+  - Secondary / metadata text: `#4b5563` (`7.11:1` on `#F7F8FA`, `6.42:1` on `#E8EDF4`)
+  - Tertiary / placeholder text: `#5b6472` (`5.63:1` on `#F7F8FA`, `5.08:1` on `#E8EDF4`)
 - **Accents & Semantics:**
-  - Primary (Scholarship & Energy): `#d97706` (Amber 600) with interactive hover state `#f59e0b` (Amber 500) and soft tint `#fef3c7` (Amber 100)
-  - Verified / Mastery / Success: `#059669` (Emerald 600) with surface tint `#ecfdf5` (Emerald 50)
-  - Urgent / Deadlines / Timers: `#e11d48` (Rose 600) with surface tint `#fff1f2` (Rose 50)
+  - Primary (Oxford Cobalt): `#1d4ed8` (`6.70:1` with `#FFFFFF`), hover `#1e40af`, active `#1e3a8a`, soft tint `#eff6ff` (`#1e40af` ink, `#bfdbfe` border)
+  - Secondary (Honey Gold): `#f4d35e` (`12.10:1` with `#111827`), soft tint `#fdf8e1` (`#714b06` ink `7.26:1`, `#edd06b` border)
+  - Verified / Mastery / Success: `#047857` (`5.48:1` with `#FFFFFF`), soft tint `#ecfdf5` (`#065f46` ink)
+  - Urgent / Deadlines / Destructive: `#be123c` (`6.29:1` with `#FFFFFF`), soft tint `#fff1f2` (`#9f1239` ink)
 
 ## Typography
 
@@ -191,11 +193,11 @@ The layout model is anchored on an 8pt base grid within a responsive 12-column f
 
 This system avoids heavy drop shadows in favor of a crisp architectural approach based on **low-contrast outlines** paired with **soft, tinted ambient illumination**:
 
-- **Tier 0 (Canvas):** Flat `#f8fafc`.
-- **Tier 1 (Resting Card / Module):** `#ffffff` surface, bounded by a 1px solid border in `#e2e8f0`. Elevated subtly by `box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02)`.
-- **Tier 2 (Interactive Hover / Floating Panels):** `#ffffff` surface, 1px border transitioned to `#cbd5e1`. Elevated by `box-shadow: 0 10px 15px -3px rgba(15, 23, 42, 0.05), 0 4px 6px -4px rgba(15, 23, 42, 0.03)`.
-- **Tier 3 (Modals / Focus Overlays):** `#ffffff` surface, 1px border `#cbd5e1`, elevated by `box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04)`.
-- **Inset Wells:** Sub-panels and code snippets use `#f1f5f9` with an inner 1px stroke in `#e2e8f0` and zero drop shadow.
+- **Tier 0 (Canvas):** Flat `#f7f8fa`.
+- **Tier 1 (Resting Card / Module):** `#ffffff` surface, bounded by a `1px solid #d0d8e5` hairline border. Elevated subtly by `box-shadow: 0 1px 2px rgba(17, 24, 39, 0.05), 0 1px 1px rgba(17, 24, 39, 0.03)`.
+- **Tier 2 (Interactive Hover / Floating Panels):** `#ffffff` surface, `1px` border transitioned to `#9fb0c7`. Elevated by `box-shadow: 0 8px 18px -4px rgba(17, 24, 39, 0.08), 0 3px 6px -3px rgba(17, 24, 39, 0.04)`.
+- **Tier 3 (Modals / Focus Overlays):** `#ffffff` surface, `1px` border `#9fb0c7`, elevated by `box-shadow: 0 20px 30px -6px rgba(17, 24, 39, 0.12), 0 8px 12px -6px rgba(17, 24, 39, 0.05)`.
+- **Inset Wells:** Sub-panels and code snippets use `#e8edf4` with an inner `1px` stroke in `#d0d8e5` and zero drop shadow.
 
 ## Shapes
 
@@ -208,40 +210,41 @@ The geometric silhouette is disciplined and structured, employing **Soft** radii
 ## Components
 
 ### Buttons
-- **Primary:** Solid `#d97706` background, `#ffffff` text, 4px corner radius, font weight 600. Hover: `#b45309`. Active: `#92400e`.
-- **Secondary:** `#ffffff` background with 1px border `#e2e8f0`, text `#0f172a`. Hover: background `#f8fafc` and border `#cbd5e1`.
-- **Destructive / Urgent:** Solid `#e11d48`, text `#ffffff`. Hover: `#be123c`.
-- **Ghost:** Transparent background, `#475569` text. Hover: `#f1f5f9` background, `#0f172a` text.
+- **Primary:** Solid `#1d4ed8` background, `#ffffff` text, 8px corner radius, font weight 600. Hover: `#1e40af`. Active: `#1e3a8a`.
+- **Secondary:** `#ffffff` background with 1px border `#d0d8e5`, text `#111827`. Hover: background `#e8edf4` and border `#9fb0c7`.
+- **Destructive / Urgent:** Solid `#be123c`, text `#ffffff`. Hover: `#9f1239`.
+- **Ghost:** Transparent background, `#4b5563` text. Hover: `#e8edf4` background, `#111827` text.
 
 ### Chips & Badges
-- **Editorial Category:** Background `#f1f5f9`, border `#e2e8f0`, text `#475569`, uppercase `label-caps`.
+- **Editorial Category:** Background `#e8edf4`, border `#d0d8e5`, text `#4b5563`, uppercase `label-caps`.
 - **Verified / Success:** Background `#ecfdf5`, 1px border `#a7f3d0`, text `#065f46`.
 - **Deadline / Countdown:** Background `#fff1f2`, 1px border `#fecdd3`, text `#9f1239`.
-- **Active Filter:** Background `#fef3c7`, border `#fde68a`, text `#92400e`.
+- **Active Filter:** Background `#eff6ff`, border `#bfdbfe`, text `#1e40af`.
+- **Honey Gold Highlight:** Background `#fdf8e1` (or solid `#f4d35e`), border `#edd06b`, text `#714b06` (or `#111827` on `#f4d35e`).
 
 ### Lists & Data Rows
-- Row items use a 1px bottom divider `#e2e8f0` with 12px vertical padding.
-- Hover states transition background smoothly to `#f8fafc`.
-- Academic indicators (such as problem numbers or lecture sequences) display in fixed-width tabular alignment using `label-caps` in `#94a3b8`.
+- Row items use a 1px bottom divider `#e3e9f2` with 12px vertical padding.
+- Hover states transition background smoothly to `#f7f8fa`.
+- Academic indicators (such as problem numbers or lecture sequences) display in fixed-width tabular alignment using `label-caps` in `#5b6472`.
 
 ### Checkboxes & Radio Buttons
-- 16px boxes with 3px radii for checkboxes; circular for radios.
-- Unchecked: `#ffffff` background with 1px border `#cbd5e1`.
-- Checked: `#d97706` fill with crisp white iconography (`#ffffff`).
-- Focus rings: 2px offset with 2px spread in `#fde68a`.
+- 16px boxes with 4px radii for checkboxes; circular for radios.
+- Unchecked: `#ffffff` background with 1px border `#9fb0c7`.
+- Checked: `#1d4ed8` fill with crisp white iconography (`#ffffff`).
+- Focus rings: 2px offset with 2px spread in `#bfdbfe`.
 
 ### Input Fields & Search Bars
-- Background `#ffffff`, 1px solid border `#e2e8f0`, 4px radius, 10px vertical and 14px horizontal padding.
-- Placeholder text in `#94a3b8`.
-- Focus state transitions border to `#d97706` with a soft box-shadow ring: `0 0 0 3px rgba(217, 119, 6, 0.15)`.
+- Background `#ffffff`, 1px solid border `#d0d8e5`, 8px radius, 8px vertical and 14px horizontal padding.
+- Placeholder text in `#5b6472`.
+- Focus state transitions border to `#1d4ed8` with a soft box-shadow ring: `0 0 0 2px rgba(29, 78, 216, 0.20)`.
 
 ### Cards
-- Base surface `#ffffff` enclosed in a 1px border `#e2e8f0`, 8px radius.
-- Header sections feature a clean bottom divider `#f1f5f9` separating titles from card bodies.
-- Actionable cards implement a translateY(-2px) elevation lift on hover with border darkening to `#cbd5e1`.
+- Base surface `#ffffff` enclosed in a 1px hairline border `#d0d8e5`, 12px radius.
+- Header sections feature a clean bottom divider `#e3e9f2` separating titles from card bodies.
+- Actionable cards implement a subtle elevation lift on hover with border darkening to `#9fb0c7`.
 
 ### Platform-Specific Modules
-- **Academic Progress Bar:** 6px track height in `#f1f5f9`, filled with `#d97706` indicator and smooth ease-out transitions.
-- **Verification Seal:** 20px badge utilizing `#059669` icon alongside `#065f46` text on `#ecfdf5` backing for peer-reviewed or verified solutions.
-- **Countdown Timer Display:** High-contrast badge with `#e11d48` text and pulsating indicator dot for timed examinations.
+- **Academic Progress Bar:** 6px track height in `#e8edf4`, filled with `#1d4ed8` indicator and smooth ease-out transitions.
+- **Verification Seal:** 20px badge utilizing `#047857` icon alongside `#065f46` text on `#ecfdf5` backing for peer-reviewed or verified solutions.
+- **Countdown Timer Display:** High-contrast badge with `#be123c` text and pulsating indicator dot for timed examinations.
 

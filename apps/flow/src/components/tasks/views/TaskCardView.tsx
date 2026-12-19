@@ -98,55 +98,57 @@ export function TaskCardView({
         className
       )}
     >
-      {/* Compact TickTick Single-Line Row */}
-      <div className="flex items-center gap-3 px-3.5 py-2.5">
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={task.done}
-          aria-label={task.done ? `Mark "${task.title}" undone` : `Complete "${task.title}"`}
-          onClick={() => onToggleTask(task.id)}
-          className={cn(
-            'inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            task.done
-              ? PRIORITY_CHECKED_CLASSES[task.priority]
-              : PRIORITY_CHECKBOX_CLASSES[task.priority]
-          )}
-        >
-          <Check
+      {/* Responsive Task Row — full readable titles on mobile, compact single-line on desktop */}
+      <div className="flex flex-col gap-1.5 px-3.5 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={task.done}
+            aria-label={task.done ? `Mark "${task.title}" undone` : `Complete "${task.title}"`}
+            onClick={() => onToggleTask(task.id)}
             className={cn(
-              'h-3 w-3 transition-opacity',
-              task.done ? 'opacity-100' : 'opacity-0 group-hover:opacity-45'
-            )}
-            strokeWidth={3}
-            aria-hidden="true"
-          />
-        </button>
-
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((prev) => !prev)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none"
-        >
-          <span
-            className={cn(
-              'min-w-0 truncate text-sm font-medium',
-              task.done ? 'text-foreground-muted line-through' : 'text-foreground'
+              'mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors sm:mt-0',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              task.done
+                ? PRIORITY_CHECKED_CLASSES[task.priority]
+                : PRIORITY_CHECKBOX_CLASSES[task.priority]
             )}
           >
-            {task.title}
-          </span>
-          {progress.total > 0 && (
-            <span className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-foreground-subtle">
-              {progress.completed}/{progress.total}
-            </span>
-          )}
-        </button>
+            <Check
+              className={cn(
+                'h-3 w-3 transition-opacity',
+                task.done ? 'opacity-100' : 'opacity-0 group-hover:opacity-45'
+              )}
+              strokeWidth={3}
+              aria-hidden="true"
+            />
+          </button>
 
-        {/* Quiet Schedule / Due Indicator + Hover Actions */}
-        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((prev) => !prev)}
+            className="flex min-w-0 flex-1 items-baseline gap-2 text-left focus-visible:outline-none sm:items-center"
+          >
+            <span
+              className={cn(
+                'min-w-0 break-words text-sm font-medium leading-snug sm:truncate',
+                task.done ? 'text-foreground-muted line-through' : 'text-foreground'
+              )}
+            >
+              {task.title}
+            </span>
+            {progress.total > 0 && (
+              <span className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-foreground-subtle">
+                {progress.completed}/{progress.total}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Quiet Schedule / Due Indicator + Actions */}
+        <div className="flex shrink-0 items-center justify-between gap-2 pl-8 sm:justify-end sm:gap-1.5 sm:pl-0">
           {task.scheduledSlotLabel ? (
             <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-foreground-muted">
               <Calendar className="h-3 w-3 text-success" aria-hidden="true" />

@@ -759,7 +759,7 @@ export function TaskPlannerView({
                 </button>
 
                 {filtersOpen && (
-                  <div className="absolute right-0 z-40 mt-1.5 w-64 space-y-3 rounded-xl border border-border bg-popover p-3 shadow-[var(--shadow-tier-3)]">
+                  <div className="absolute right-0 z-40 mt-1.5 w-64 max-w-[calc(100vw-2rem)] space-y-3 rounded-xl border border-border bg-popover p-3 shadow-[var(--shadow-tier-3)]">
                     <div>
                       <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-foreground-subtle">
                         Priority
@@ -876,7 +876,7 @@ export function TaskPlannerView({
                 {presetsOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 z-40 mt-1.5 w-48 overflow-hidden rounded-xl border border-border bg-popover p-1.5 shadow-[var(--shadow-tier-3)]"
+                    className="absolute right-0 z-40 mt-1.5 w-48 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-popover p-1.5 shadow-[var(--shadow-tier-3)]"
                   >
                     <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-foreground-subtle">
                       Demo Presets
@@ -948,7 +948,7 @@ export function TaskPlannerView({
                   data-active={active ? 'true' : 'false'}
                   onClick={() => handleSelectSmartView(view.id)}
                   className={cn(
-                    'ants-glide-item relative z-10 inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors sm:flex-initial sm:py-1',
+                    'ants-glide-item relative z-10 inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors sm:flex-initial sm:gap-1.5 sm:px-3 sm:py-1',
                     active
                       ? 'bg-surface-card text-foreground shadow-[var(--shadow-tier-1)]'
                       : 'text-foreground-muted hover:text-foreground'

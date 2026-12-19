@@ -21,7 +21,7 @@ export interface DesignSystemShowcaseMockData {
 
 export const MOCK_DESIGN_SYSTEM_DATA: DesignSystemShowcaseMockData = {
   systemNameLight: 'The ANTs Academic System',
-  systemNameDark: 'Amber Academic Studio',
+  systemNameDark: 'Midnight Cobalt Studio',
   sampleSubjects: [
     {
       code: 'WMA11',

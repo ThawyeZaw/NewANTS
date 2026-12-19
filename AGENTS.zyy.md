@@ -15,7 +15,7 @@ Your workflow is **UI-Prototype-First**: you design, build, and polish interacti
 
 | Area | Allowed Paths | How to Build |
 | :--- | :--- | :--- |
-| **Shared Design System & Primitives** | `packages/ui/src/**` | Semantic CSS variables (`tokens.css` Light + Amber Dark), `Button`, `Card`, `Badge`, `Input`, `Modal`, `Tabs`, 9-dot `AppSwitcher`, Navbar/Sidebar shells. |
+| **Shared Design System & Primitives** | `packages/ui/src/**` | Semantic CSS variables (`tokens.css` Light + Midnight Cobalt Dark), `Button`, `Card`, `Badge`, `Input`, `Modal`, `Tabs`, 9-dot `AppSwitcher`, Navbar/Sidebar shells. |
 | **Organization Showcase (`the-ants.org`)** | `apps/org/src/components/**`, `apps/org/src/app/(showcase)/**` | Landing hero, Mission, Founders/Tutors/Members showcase, Tutor weekly schedule view + Telegram QR modal, Activities (Tutoring, Student's Meet, Exam Venue Visit, Hackathon), Articles view. |
 | **Flow Productivity UI Prototypes (`flow.the-ants.org`)** | `apps/flow/src/components/**/views/*View.tsx`, `apps/flow/src/mocks/**` | Sleek TickTick-style Day/Week/Month Timetable grid UI, Task Planner cards/lists, Today Focus panel, **Pomodoro Timer UI**, Reminder badges, Auth & Profile Settings UI views. |
 | **Study Tracker UI Prototypes (`study.the-ants.org`)** | `apps/study/src/components/**/views/*View.tsx`, `apps/study/src/mocks/**` | Syllabus **Topic Tracker** checklist UI, Excel-style **Past Paper Matrix** UI, Edexcel Maths Suite unit selector UI, Exam Countdown cards, Notes/Flashcards/Quizzes UI, Auth & Profile Settings UI views. |
@@ -40,7 +40,7 @@ Every feature UI you build must follow this exact pattern:
    - Line 1 must be `'use client';`.
    - Define and export `export interface <Feature>ViewProps { ... }` with all data and event callbacks (`onAddTask?: ...`, `onToggleTopic?: ...`).
    - Default props to your mock data (`data = MOCK_DATA`) so the prototype works 100% interactively in `pnpm dev:org`, `pnpm dev:flow`, or `pnpm dev:study` before any backend exists!
-3. Follow [`docs/design/the_ants_academic_system.md`](./docs/design/the_ants_academic_system.md) (Light), [`docs/design/amber_academic_studio.md`](./docs/design/amber_academic_studio.md) (Amber Dark), and [`docs/design/mascot.md`](./docs/design/mascot.md) (Brand Mascot):
+3. Follow [`docs/design/the_ants_academic_system.md`](./docs/design/the_ants_academic_system.md) (Oxford Cobalt Light), [`docs/design/amber_academic_studio.md`](./docs/design/amber_academic_studio.md) (Midnight Cobalt Dark), and [`docs/design/mascot.md`](./docs/design/mascot.md) (Brand Mascot):
    - Semantic token classes only (no raw hex values in components).
    - **Plus Jakarta Sans** for UI copy; **JetBrains Mono** (`font-mono tabular-nums`) for timers, syllabus codes, scores, and durations.
    - **`lucide-react`** icons only (and Milo via `<AntMascot />` / `ANT_MASCOT_PRESETS` / `ANT_MASCOT_NAME` / `<NotFoundView />` from `@ants/ui` for earned moments — empty states, streaks, Pomodoro states, quiz/flashcard completions, onboarding, 404s, calculator feedback, Telegram pings, and Org highlights — referencing `docs/design/assets/mascot-hero-sheet.jpg` & `mascot-expressions-grid.jpg`).

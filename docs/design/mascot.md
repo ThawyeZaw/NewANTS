@@ -24,7 +24,7 @@ Milo serves as the unified companion across **`the-ants.org`**, **`study.the-ant
 
 ## 2. Visual System & Color Harmony
 
-Designed to pop crisply on both **Light Mode** (`#f8fafc` Slate canvas) and **Dark Mode** (`#0B0C0E` Obsidian canvas):
+Designed to pop crisply on both **Light Mode** (`#F7F8FA` Cool Paper canvas with `#1D4ED8` Oxford Cobalt primary & `#F4D35E` Honey Gold secondary) and **Dark Mode** (`#111827` Midnight Slate canvas with `#60A5FA` Sky Cobalt primary & `#F4D35E` Honey Gold secondary):
 
 | Part | Hex | Role |
 | :--- | :--- | :--- |

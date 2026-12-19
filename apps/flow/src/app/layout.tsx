@@ -19,8 +19,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f8fafc' },
-    { media: '(prefers-color-scheme: dark)', color: '#0b0c0e' },
+    { media: '(prefers-color-scheme: light)', color: '#f7f8fa' },
+    { media: '(prefers-color-scheme: dark)', color: '#111827' },
   ],
 };
 
@@ -33,7 +33,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-theme="light"
-      data-accent="amber"
+      data-accent="ocean"
       data-font="jakarta"
       suppressHydrationWarning
     >

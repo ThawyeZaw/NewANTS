@@ -29,14 +29,14 @@ Unlike disconnected timers or generic enterprise calendars, Flow pairs an instan
 
 - **Implemented (`[ZYY-3.1]`):** Slim workspace shell, Pomodoro Timer (`/pomodoro` and `/`) with Focus/Short Break/Long Break cycles, customizable durations, linked task list, daily/weekly stats, Web Audio cues and ambient soundscapes, atmospheric Focus Mode, keyboard shortcuts, and PWA offline support.
 - **Implemented (`[ZYY-3.2]`):** Task Planner & Today Focus (`/tasks`) with TickTick-style P1–P4 priority badges, inline subtasks checklist, project/status/tag/priority filters, quick-add bar, due dates, and Flow Pomodoro handoff.
-- **Implemented (`[ZYY-3.3]`):** Smart Timetable Views (`/timetable`) featuring a Week 24-hour time-blocking grid (default), Day timeline view, Month calendar view, Today P1–P4 focus rail, Study Exam Countdown chips, Telegram Reminder toggle modal, interactive drag/resize/quick-add, and one-click handoff into `/pomodoro`.
+- **Implemented (`[ZYY-3.3]`):** Smart Timetable Views (`/timetable`) featuring a Month calendar view (default) with an inline Selected-Day Agenda panel, a full 7-day viewport-fit Week 24-hour time-blocking grid (all 7 days visible on mobile without partial text clipping), a Day timeline view, touch-scroll-safe tap & desktop drag/resize/quick-add, Study Exam Countdown chips, Telegram Reminder toggle modal, and one-click handoff into `/pomodoro`.
 - **Implemented (`[ZYY-3.4]`):** Shared Account/Telegram Settings (`/settings`), Unified SSO Auth (`/login`, `/signup`, Guest Prototype Banner + Settings Login Gate), and Public Member Portfolio (`/ @[username]` via `/[handle]`), featuring structured academic identity & portfolio highlights/certifications, multi-role section visibility controls, an interactive Sun–Sat × 08:00–21:00 Tutor slot-painter (`Available` / `Flexible` / `Erase`, presets, `12h`/`24h` toggle, live inquiry preview), and `@TheANTsFlowBot` `/start ANT-XXXX` verification with granular delivery lead times (`5m`/`10m`/`15m`/`30m`) synced to `ants-sso-session`, `ants-account-profile-v1`, and `ants-flow-timetable-v1`.
 - **Architectural constraints:** Pure client `*View.tsx` components (and shared `@ants/ui` views) must never import `@ants/db`, `next/*` inside `@ants/ui`, server actions, or API fetchers. Backend persistence, recurrence expansion API, and live Telegram webhook dispatch remain gated behind Thaw's `[THAW-3.x]` full-stack milestone (prototype uses local interactive state + realistic mock data).
 
 ## Brand Commitments
 
 - Product name: **Flow** with *"by The ANTs"* endorsement badge linking to `https://the-ants.org` and shared 9-dot `AppSwitcher` (`The ANTs` · `Flow` · `Study`).
-- Shared paired design system (`@ants/ui/styles/tokens.css`, Light + Amber Dark) using `Plus Jakarta Sans` for UI copy, `JetBrains Mono` (`font-mono tabular-nums`) for times, durations, and countdowns, and `lucide-react` icons exclusively.
+- Shared paired design system (`@ants/ui/styles/tokens.css`, Light Oxford Cobalt Academic + Midnight Cobalt Studio Dark) using `Plus Jakarta Sans` for UI copy, `JetBrains Mono` (`font-mono tabular-nums`) for times, durations, and countdowns, and `lucide-react` icons exclusively.
 
 ## Evidence on Hand
 
@@ -53,5 +53,5 @@ Unlike disconnected timers or generic enterprise calendars, Flow pairs an instan
 
 ## Accessibility & Inclusion
 
-- Keyboard-navigable controls, visible focus rings (`focus-visible:ring-2 focus-visible:ring-ring`), WCAG contrast compliance across both Light and Amber Dark themes, and accessible ARIA roles for tabs, grids, dialogs, and switches.
+- Keyboard-navigable controls, visible focus rings (`focus-visible:ring-2 focus-visible:ring-ring`), WCAG AA contrast compliance across both Light and Midnight Cobalt Dark themes, and accessible ARIA roles for tabs, grids, dialogs, and switches.
 

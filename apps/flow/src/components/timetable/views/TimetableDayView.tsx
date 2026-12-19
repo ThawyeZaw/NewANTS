@@ -2,28 +2,38 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Bell, BellOff, Check, Clock, Lock, Moon, Play, Plus } from 'lucide-react';
-import { Button, cn } from '@ants/ui';
 import {
+  Bell,
+  Check,
+  Clock,
+  Lock,
+  Moon,
+  Play,
+  Plus,
+  Repeat,
+  Timer,
+} from 'lucide-react';
+import { AntMascot, cn } from '@ants/ui';
+import {
+  DEFAULT_ZOOM_HOUR_HEIGHT,
   buildPomodoroHandoffUrl,
   categorySupportsPomodoro,
   computeDayAllocations,
   filterVisibleTimelineBlocks,
   formatDurationCompact,
   formatFullDateLabel,
-  formatMinutes12h,
   formatMinutes24h,
   getBlocksForDate,
   getCategoryLabel,
-  getTelegramTriggerMinutes,
   layoutOverlappingBlocks,
   snapMinutes,
   summarizeOvernightSleep,
   type TimetableBlock,
+  type TimetableHourHeight,
 } from '../../../lib/timetable/engine';
 import {
   CATEGORY_BLOCK_CLASSES,
-  CATEGORY_PILL_CLASSES,
+  CATEGORY_DOT_CLASSES,
   PRIORITY_BADGE_CLASSES,
 } from './timetableStyles';
 
@@ -31,44 +41,49 @@ export interface TimetableDayViewProps {
   date: string;
   todayIso: string;
   blocks: TimetableBlock[];
-  showOvernightHours?: boolean;
-  nowMinutes?: number;
-  hourHeight?: number;
+  showOvernightHours: boolean;
+  nowMinutes: number;
+  hourHeight?: TimetableHourHeight;
   onQuickAddSlot: (date: string, startMinutes: number, endMinutes?: number) => void;
   onEditBlock: (block: TimetableBlock) => void;
   onToggleBlockComplete: (blockId: string) => void;
   onOpenReminder: (block: TimetableBlock) => void;
-  onToggleOvernight?: () => void;
-  onMoveBlock?: (blockId: string, nextDate: string, nextStartMinutes: number) => void;
-  onResizeBlock?: (blockId: string, nextEndMinutes: number) => void;
+  onToggleOvernight: () => void;
+  onMoveBlock: (blockId: string, nextDate: string, nextStartMinutes: number) => void;
+  onResizeBlock: (blockId: string, nextEndMinutes: number) => void;
   onWheelZoom?: (deltaPx: number) => void;
 }
 
-type DayDragSession =
-  | {
-      mode: 'move' | 'resize';
-      block: TimetableBlock;
-      startClientY: number;
-      activated: boolean;
-      previewStart: number;
-      previewEnd: number;
-    }
-  | {
-      mode: 'create';
-      anchorMinutes: number;
-      startClientY: number;
-      activated: boolean;
-      previewStart: number;
-      previewEnd: number;
-    };
+const TOUCH_TAP_MOVE_THRESHOLD = 8;
+const TOUCH_TAP_SCROLL_THRESHOLD = 3;
+const TOUCH_TAP_MAX_DURATION_MS = 500;
+
+interface DayDragSession {
+  mode: 'move' | 'resize' | 'create' | 'touch-tap-slot' | 'touch-tap-block';
+  pointerId: number;
+  pointerType: string;
+  block?: TimetableBlock;
+  originStartMinutes: number;
+  originEndMinutes: number;
+  grabOffsetMinutes: number;
+  startX: number;
+  startY: number;
+  startScrollX: number;
+  startScrollY: number;
+  startedAt: number;
+  activated: boolean;
+  cancelled: boolean;
+  previewStart: number;
+  previewEnd: number;
+}
 
 export function TimetableDayView({
   date,
   todayIso,
   blocks,
-  showOvernightHours = false,
-  nowMinutes = 14 * 60 + 23,
-  hourHeight = 72,
+  showOvernightHours,
+  nowMinutes,
+  hourHeight = DEFAULT_ZOOM_HOUR_HEIGHT,
   onQuickAddSlot,
   onEditBlock,
   onToggleBlockComplete,
@@ -78,631 +93,715 @@ export function TimetableDayView({
   onResizeBlock,
   onWheelZoom,
 }: TimetableDayViewProps) {
-  const HOUR_HEIGHT = hourHeight;
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [drag, setDrag] = useState<DayDragSession | null>(null);
-  const dragRef = useRef<DayDragSession | null>(null);
-  const lastPointerUpRef = useRef(0);
+  const startHour = showOvernightHours ? 0 : 6;
+  const startMinutesOffset = startHour * 60;
+  const totalVisibleHours = 24 - startHour;
+  const totalHeightPx = totalVisibleHours * hourHeight;
+  const pxPerMinute = hourHeight / 60;
 
-  const visibleStartHour = showOvernightHours ? 0 : 6;
-  const visibleEndHour = 24;
   const hours = useMemo(
-    () =>
-      Array.from(
-        { length: visibleEndHour - visibleStartHour },
-        (_, i) => visibleStartHour + i
-      ),
-    [visibleStartHour, visibleEndHour]
+    () => Array.from({ length: totalVisibleHours }, (_, i) => startHour + i),
+    [startHour, totalVisibleHours]
   );
-  const totalHeight = hours.length * HOUR_HEIGHT;
 
-  const dayBlocks = useMemo(() => getBlocksForDate(blocks, date), [blocks, date]);
-  const allocations = useMemo(() => computeDayAllocations(dayBlocks), [dayBlocks]);
-  const visibleBlocks = useMemo(
-    () => filterVisibleTimelineBlocks(dayBlocks, showOvernightHours),
-    [dayBlocks, showOvernightHours]
+  const fullDayBlocks = useMemo(() => getBlocksForDate(blocks, date), [blocks, date]);
+  const visibleDayBlocks = useMemo(
+    () => filterVisibleTimelineBlocks(fullDayBlocks, showOvernightHours),
+    [fullDayBlocks, showOvernightHours]
   );
-  const positioned = useMemo(
-    () => layoutOverlappingBlocks(visibleBlocks, visibleStartHour * 60, 1440),
-    [visibleBlocks, visibleStartHour]
+  const positionedBlocks = useMemo(
+    () => layoutOverlappingBlocks(visibleDayBlocks, startMinutesOffset, 1440),
+    [visibleDayBlocks, startMinutesOffset]
   );
-  const sleepSummary = useMemo(() => summarizeOvernightSleep(dayBlocks), [dayBlocks]);
+  const summary = useMemo(() => computeDayAllocations(fullDayBlocks), [fullDayBlocks]);
+  const overnightSleepSummary = useMemo(
+    () => summarizeOvernightSleep(fullDayBlocks),
+    [fullDayBlocks]
+  );
 
-  const scheduledMinutes = useMemo(
-    () =>
-      dayBlocks.reduce(
-        (sum, b) => sum + Math.max(0, b.endMinutes - b.startMinutes),
-        0
-      ),
-    [dayBlocks]
-  );
-  const openMinutes = Math.max(0, 1440 - scheduledMinutes);
+  const columnRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<DayDragSession | null>(null);
+  const [dragPreview, setDragPreview] = useState<{
+    mode: 'move' | 'resize' | 'create';
+    blockId?: string;
+    startMinutes: number;
+    endMinutes: number;
+  } | null>(null);
 
-  // Ctrl/Cmd + Scroll vertical zoom
+  // Ctrl/Cmd + Wheel vertical zoom on desktop
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !onWheelZoom) return;
+    if (!onWheelZoom) return;
+    const node = containerRef.current;
+    if (!node) return;
     const handleWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       onWheelZoom(event.deltaY < 0 ? 8 : -8);
     };
-    el.addEventListener('wheel', handleWheel, { passive: false });
-    return () => el.removeEventListener('wheel', handleWheel);
+    node.addEventListener('wheel', handleWheel, { passive: false });
+    return () => node.removeEventListener('wheel', handleWheel);
   }, [onWheelZoom]);
 
-  useEffect(() => {
-    if (!drag) return;
+  const resolveMinutesFromY = (clientY: number): number => {
+    const col = columnRef.current;
+    if (!col) return startMinutesOffset;
+    const rect = col.getBoundingClientRect();
+    const relY = Math.max(0, Math.min(rect.height, clientY - rect.top));
+    return startMinutesOffset + relY / pxPerMinute;
+  };
 
+  useEffect(() => {
     const handleMove = (event: PointerEvent) => {
       const current = dragRef.current;
-      if (!current) return;
-      const dy = event.clientY - current.startClientY;
-      const threshold = current.mode === 'create' ? 6 : 5;
-      const activated = current.activated || Math.abs(dy) >= threshold;
-      if (!activated) return;
+      if (!current || event.pointerId !== current.pointerId) return;
 
-      const deltaMinutes = snapMinutes((dy / HOUR_HEIGHT) * 60 + 720, 15) - 720;
+      const dx = event.clientX - current.startX;
+      const dy = event.clientY - current.startY;
+      const movedDist = Math.hypot(dx, dy);
 
-      if (current.mode === 'move') {
-        const duration = Math.max(
-          15,
-          current.block.endMinutes - current.block.startMinutes
-        );
-        const nextStart = Math.max(
-          visibleStartHour * 60,
-          Math.min(1440 - duration, current.block.startMinutes + deltaMinutes)
-        );
-        const next: DayDragSession = {
-          ...current,
-          activated: true,
-          previewStart: nextStart,
-          previewEnd: nextStart + duration,
-        };
-        dragRef.current = next;
-        setDrag(next);
-      } else if (current.mode === 'resize') {
-        const nextEnd = Math.max(
-          current.block.startMinutes + 15,
-          Math.min(1440, current.block.endMinutes + deltaMinutes)
-        );
-        const next: DayDragSession = {
-          ...current,
-          activated: true,
-          previewEnd: nextEnd,
-        };
-        dragRef.current = next;
-        setDrag(next);
-      } else if (current.mode === 'create') {
-        const targetMin = Math.max(
-          visibleStartHour * 60,
-          Math.min(1440, current.anchorMinutes + deltaMinutes)
-        );
-        const nextStart =
-          targetMin >= current.anchorMinutes ? current.anchorMinutes : targetMin;
-        const nextEnd = Math.min(
-          1440,
-          Math.max(
-            nextStart + 15,
-            targetMin >= current.anchorMinutes ? targetMin : current.anchorMinutes
-          )
-        );
-        const next: DayDragSession = {
-          ...current,
-          activated: true,
-          previewStart: nextStart,
-          previewEnd: nextEnd,
-        };
-        dragRef.current = next;
-        setDrag(next);
-      }
-    };
-
-    const handleUp = () => {
-      const current = dragRef.current;
-      dragRef.current = null;
-      setDrag(null);
-      if (!current) return;
-      lastPointerUpRef.current = Date.now();
-
-      if (current.mode === 'create') {
-        if (!current.activated) {
-          onQuickAddSlot(date, Math.min(1410, current.anchorMinutes));
-        } else {
-          onQuickAddSlot(date, current.previewStart, current.previewEnd);
+      // Touch pointers NEVER hijack native vertical scrolling
+      if (current.mode === 'touch-tap-slot' || current.mode === 'touch-tap-block') {
+        const scrollDelta =
+          Math.abs(window.scrollX - current.startScrollX) +
+          Math.abs(window.scrollY - current.startScrollY);
+        if (movedDist > TOUCH_TAP_MOVE_THRESHOLD || scrollDelta > TOUCH_TAP_SCROLL_THRESHOLD) {
+          current.cancelled = true;
+          dragRef.current = null;
         }
         return;
       }
 
-      if (!current.activated) {
-        onEditBlock(current.block);
+      if (!current.activated && movedDist > 6) {
+        current.activated = true;
+      }
+      if (!current.activated) return;
+
+      const rawMin = resolveMinutesFromY(event.clientY);
+
+      if (current.mode === 'move' && current.block) {
+        const duration = Math.max(15, current.originEndMinutes - current.originStartMinutes);
+        const snappedStart = snapMinutes(rawMin - current.grabOffsetMinutes, 15);
+        const clampedStart = Math.max(0, Math.min(1440 - duration, snappedStart));
+        current.previewStart = clampedStart;
+        current.previewEnd = clampedStart + duration;
+        setDragPreview({
+          mode: 'move',
+          blockId: current.block.id,
+          startMinutes: clampedStart,
+          endMinutes: clampedStart + duration,
+        });
+      } else if (current.mode === 'resize' && current.block) {
+        const snappedEnd = snapMinutes(rawMin, 15);
+        const clampedEnd = Math.max(current.originStartMinutes + 15, Math.min(1440, snappedEnd));
+        current.previewEnd = clampedEnd;
+        setDragPreview({
+          mode: 'resize',
+          blockId: current.block.id,
+          startMinutes: current.originStartMinutes,
+          endMinutes: clampedEnd,
+        });
+      } else if (current.mode === 'create') {
+        const snappedCursor = snapMinutes(rawMin, 15);
+        const s = Math.min(current.originStartMinutes, snappedCursor);
+        const e = Math.max(current.originStartMinutes + 15, snappedCursor);
+        current.previewStart = Math.max(0, s);
+        current.previewEnd = Math.min(1440, Math.max(s + 15, e));
+        setDragPreview({
+          mode: 'create',
+          startMinutes: current.previewStart,
+          endMinutes: current.previewEnd,
+        });
+      }
+    };
+
+    const handleCancel = (event: PointerEvent) => {
+      const current = dragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+      // Native touch scroll or system gesture took over — never fire quick-add modal!
+      dragRef.current = null;
+      setDragPreview(null);
+    };
+
+    const handleUp = (event: PointerEvent) => {
+      const current = dragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+      dragRef.current = null;
+      setDragPreview(null);
+
+      if (current.cancelled) return;
+
+      if (current.mode === 'touch-tap-slot' || current.mode === 'touch-tap-block') {
+        const dx = event.clientX - current.startX;
+        const dy = event.clientY - current.startY;
+        const scrollDelta =
+          Math.abs(window.scrollX - current.startScrollX) +
+          Math.abs(window.scrollY - current.startScrollY);
+        const elapsed = Date.now() - current.startedAt;
+        if (
+          Math.hypot(dx, dy) > TOUCH_TAP_MOVE_THRESHOLD ||
+          scrollDelta > TOUCH_TAP_SCROLL_THRESHOLD ||
+          elapsed > TOUCH_TAP_MAX_DURATION_MS
+        ) {
+          return;
+        }
+        if (current.mode === 'touch-tap-block' && current.block) {
+          onEditBlock(current.block);
+        } else if (current.mode === 'touch-tap-slot') {
+          onQuickAddSlot(date, current.originStartMinutes, current.originEndMinutes);
+        }
         return;
       }
-      if (current.mode === 'move') {
-        onMoveBlock?.(current.block.id, date, current.previewStart);
-      } else {
-        onResizeBlock?.(current.block.id, current.previewEnd);
+
+      if (current.mode === 'move' && current.block) {
+        if (current.activated) {
+          onMoveBlock(current.block.id, date, current.previewStart);
+        } else {
+          onEditBlock(current.block);
+        }
+      } else if (current.mode === 'resize' && current.block) {
+        if (current.activated) {
+          onResizeBlock(current.block.id, current.previewEnd);
+        } else {
+          onEditBlock(current.block);
+        }
+      } else if (current.mode === 'create') {
+        if (current.activated) {
+          onQuickAddSlot(date, current.previewStart, current.previewEnd);
+        } else {
+          onQuickAddSlot(date, current.originStartMinutes, current.originStartMinutes + 45);
+        }
       }
     };
 
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
-    window.addEventListener('pointercancel', handleUp);
+    window.addEventListener('pointercancel', handleCancel);
     return () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
-      window.removeEventListener('pointercancel', handleUp);
+      window.removeEventListener('pointercancel', handleCancel);
     };
-  }, [
-    drag !== null,
-    HOUR_HEIGHT,
-    visibleStartHour,
-    date,
-    onEditBlock,
-    onMoveBlock,
-    onQuickAddSlot,
-    onResizeBlock,
-  ]);
+  }, [date, onEditBlock, onMoveBlock, onQuickAddSlot, onResizeBlock, pxPerMinute, startMinutesOffset]);
 
-  const startBlockDrag = (
-    event: React.PointerEvent,
-    mode: 'move' | 'resize',
-    block: TimetableBlock
-  ) => {
-    if (event.button !== 0) return;
-    if (mode === 'move' && !onMoveBlock) return;
-    if (mode === 'resize' && !onResizeBlock) return;
+  const startBlockMove = (event: React.PointerEvent, block: TimetableBlock) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
     event.stopPropagation();
-    const session: DayDragSession = {
-      mode,
+
+    if (event.pointerType === 'touch') {
+      dragRef.current = {
+        mode: 'touch-tap-block',
+        pointerId: event.pointerId,
+        pointerType: event.pointerType,
+        block,
+        originStartMinutes: block.startMinutes,
+        originEndMinutes: block.endMinutes,
+        grabOffsetMinutes: 0,
+        startX: event.clientX,
+        startY: event.clientY,
+        startScrollX: window.scrollX,
+        startScrollY: window.scrollY,
+        startedAt: Date.now(),
+        activated: false,
+        cancelled: false,
+        previewStart: block.startMinutes,
+        previewEnd: block.endMinutes,
+      };
+      return;
+    }
+
+    const rawMin = resolveMinutesFromY(event.clientY);
+    dragRef.current = {
+      mode: 'move',
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
       block,
-      startClientY: event.clientY,
+      originStartMinutes: block.startMinutes,
+      originEndMinutes: block.endMinutes,
+      grabOffsetMinutes: Math.max(0, rawMin - block.startMinutes),
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollX: window.scrollX,
+      startScrollY: window.scrollY,
+      startedAt: Date.now(),
       activated: false,
+      cancelled: false,
       previewStart: block.startMinutes,
       previewEnd: block.endMinutes,
     };
-    dragRef.current = session;
-    setDrag(session);
   };
 
-  const startCreateDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const offsetY = event.clientY - rect.top;
-    const rawMin = visibleStartHour * 60 + (offsetY / HOUR_HEIGHT) * 60;
-    const anchor = Math.min(
-      1425,
-      Math.max(visibleStartHour * 60, snapMinutes(rawMin, 15))
-    );
-    const session: DayDragSession = {
-      mode: 'create',
-      anchorMinutes: anchor,
-      startClientY: event.clientY,
+  const startBlockResize = (event: React.PointerEvent, block: TimetableBlock) => {
+    if (event.pointerType === 'touch') return;
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    event.stopPropagation();
+    dragRef.current = {
+      mode: 'resize',
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      block,
+      originStartMinutes: block.startMinutes,
+      originEndMinutes: block.endMinutes,
+      grabOffsetMinutes: 0,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollX: window.scrollX,
+      startScrollY: window.scrollY,
+      startedAt: Date.now(),
       activated: false,
-      previewStart: anchor,
-      previewEnd: Math.min(1440, anchor + 30),
+      cancelled: false,
+      previewStart: block.startMinutes,
+      previewEnd: block.endMinutes,
     };
-    dragRef.current = session;
-    setDrag(session);
   };
 
-  const toTopPx = (minutes: number) =>
-    ((minutes - visibleStartHour * 60) / 60) * HOUR_HEIGHT;
+  const startSlotCreate = (event: React.PointerEvent) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    const rawMin = resolveMinutesFromY(event.clientY);
+    const snapped = Math.max(startMinutesOffset, Math.min(1425, snapMinutes(rawMin, 15)));
+
+    if (event.pointerType === 'touch') {
+      dragRef.current = {
+        mode: 'touch-tap-slot',
+        pointerId: event.pointerId,
+        pointerType: event.pointerType,
+        originStartMinutes: snapped,
+        originEndMinutes: Math.min(1440, snapped + 45),
+        grabOffsetMinutes: 0,
+        startX: event.clientX,
+        startY: event.clientY,
+        startScrollX: window.scrollX,
+        startScrollY: window.scrollY,
+        startedAt: Date.now(),
+        activated: false,
+        cancelled: false,
+        previewStart: snapped,
+        previewEnd: Math.min(1440, snapped + 45),
+      };
+      return;
+    }
+
+    dragRef.current = {
+      mode: 'create',
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      originStartMinutes: snapped,
+      originEndMinutes: Math.min(1440, snapped + 45),
+      grabOffsetMinutes: 0,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollX: window.scrollX,
+      startScrollY: window.scrollY,
+      startedAt: Date.now(),
+      activated: false,
+      cancelled: false,
+      previewStart: snapped,
+      previewEnd: Math.min(1440, snapped + 45),
+    };
+  };
 
   const isToday = date === todayIso;
+  const showNowLine = isToday && nowMinutes >= startMinutesOffset && nowMinutes <= 1440;
+  const nowTopPx = (nowMinutes - startMinutesOffset) * pxPerMinute;
+  const openMinutes = Math.max(0, 1440 - summary.totalMinutes);
 
   return (
-    <div className="overflow-clip rounded-xl border border-border bg-surface-card">
-      {/* Minimal Day Overview Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-inset/50 px-4 py-3 sm:px-5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="text-base font-bold text-foreground">
+    <div
+      ref={containerRef}
+      className="overflow-hidden rounded-2xl border border-border bg-surface-card shadow-[var(--shadow-tier-1)]"
+    >
+      {/* Clean Day Overview Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-card px-3.5 py-2.5 sm:px-4 sm:py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-bold text-foreground sm:text-base">
             {formatFullDateLabel(date)}
-            {isToday ? ' · Today' : ''}
           </h2>
-          <span className="rounded-full border border-border bg-surface-card px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-foreground-muted">
-            {dayBlocks.length} blocks · {formatDurationCompact(allocations.focusMinutes)} focus ·{' '}
-            {openMinutes > 0
-              ? `${formatDurationCompact(openMinutes)} open`
-              : `${formatDurationCompact(allocations.sleepMinutes)} rest`}
+          {isToday && (
+            <span className="rounded-full bg-primary-tint px-2 py-0.5 text-[11px] font-semibold text-on-primary-tint">
+              Today
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums text-foreground-muted">
+          <span className="rounded-md bg-surface-inset px-2 py-0.5 font-medium text-foreground">
+            {fullDayBlocks.length} blocks
+          </span>
+          <span className="rounded-md bg-surface-inset px-2 py-0.5">
+            {formatDurationCompact(summary.focusMinutes)} focus
+          </span>
+          <span className="rounded-md bg-surface-inset px-2 py-0.5">
+            {openMinutes > 0 ? `${formatDurationCompact(openMinutes)} open` : '24h planned'}
           </span>
         </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
-          onClick={() => onQuickAddSlot(date, 9 * 60)}
-        >
-          Add time block
-        </Button>
       </div>
 
-      {/* Grouped overnight sleep strip */}
+      {/* Collapsed Overnight Sleep Summary Strip */}
       {!showOvernightHours && (
-        <div className="grid grid-cols-[64px_1fr] items-center border-b border-border bg-surface-inset/45 text-xs text-foreground-muted">
-          <span className="border-r border-border py-2 text-center font-mono text-[11px] tabular-nums text-foreground-subtle">
-            00–06
-          </span>
-          <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-            <span className="inline-flex items-center gap-2 font-medium text-foreground-muted">
-              <Moon className="h-3.5 w-3.5 text-foreground-subtle" aria-hidden="true" />
-              <span>Overnight sleep grouped · {sleepSummary}</span>
+        <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-inset/50 px-3.5 py-1.5 text-xs sm:px-4">
+          <div className="flex items-center gap-2 text-foreground-muted">
+            <Moon className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+            <span className="font-medium text-foreground sm:hidden">
+              00–06 Sleep folded
             </span>
-            {onToggleOvernight && (
-              <button
-                type="button"
-                onClick={onToggleOvernight}
-                className="rounded px-2 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary-tint"
-              >
-                Expand 00–06h
-              </button>
-            )}
+            <span className="hidden sm:inline">
+              <strong className="font-semibold text-foreground">Overnight sleep grouped</strong>
+              {' · '}
+              <span className="font-mono text-[11px] tabular-nums">
+                00:00–06:00 collapsed
+              </span>
+              {' · '}
+              <span className="font-mono text-[11px] tabular-nums">
+                {overnightSleepSummary}
+              </span>
+            </span>
           </div>
+          <button
+            type="button"
+            onClick={onToggleOvernight}
+            className="shrink-0 rounded-md border border-border bg-surface-card px-2 py-0.5 text-[11px] font-semibold text-foreground transition-colors hover:border-border-hover hover:bg-surface-inset"
+          >
+            <span className="sm:hidden">Show 24h</span>
+            <span className="hidden sm:inline">Expand 00–24h</span>
+          </button>
         </div>
       )}
 
-      {/* Full-width Proportional Day Timeline */}
-      <div ref={scrollRef}>
-        <div
-          className="grid grid-cols-[64px_1fr]"
-          style={{ height: `${totalHeight}px` }}
-        >
-          {/* Left Hourly Mono Ruler */}
-          <div className="relative select-none border-r border-border bg-surface-inset/25">
-            {hours.map((h) => (
+      {/* Full-Width Single-Day Proportional Time Grid (touch-pan-y for smooth scrolling) */}
+      <div
+        className="relative grid touch-pan-y grid-cols-[44px_minmax(0,1fr)] sm:grid-cols-[68px_minmax(0,1fr)]"
+        style={{ height: `${totalHeightPx}px` }}
+      >
+        {/* Left Hour Gutter */}
+        <div className="relative select-none border-r border-border-subtle bg-surface-card">
+          {hours.map((hour) => {
+            const topPx = (hour - startHour) * hourHeight;
+            const overlapsNowBadge =
+              showNowLine && Math.abs(hour * 60 - nowMinutes) <= 20;
+            return (
               <div
-                key={h}
-                className="relative border-b border-border-subtle pr-2.5 text-right"
-                style={{ height: `${HOUR_HEIGHT}px` }}
+                key={hour}
+                style={{ top: `${topPx}px`, height: `${hourHeight}px` }}
+                className="absolute inset-x-0"
               >
                 <span
                   className={cn(
-                    'relative font-mono text-[11px] font-medium tabular-nums text-foreground-subtle',
-                    h === visibleStartHour ? 'top-0.5' : '-top-2'
+                    'absolute -top-2 right-1.5 font-mono text-[10px] font-medium tabular-nums text-foreground-subtle transition-opacity sm:right-2.5 sm:text-[11px]',
+                    hour === startHour && 'top-0.5',
+                    overlapsNowBadge && 'opacity-0'
                   )}
                 >
-                  {`${String(h).padStart(2, '0')}:00`}
+                  <span className="sm:hidden">{String(hour).padStart(2, '0')}</span>
+                  <span className="hidden sm:inline">{formatMinutes24h(hour * 60)}</span>
                 </span>
               </div>
-            ))}
+            );
+          })}
 
-            {isToday &&
-              nowMinutes >= visibleStartHour * 60 &&
-              nowMinutes <= 1440 && (
-                <div
-                  aria-hidden="true"
-                  style={{ top: `${toTopPx(nowMinutes)}px` }}
-                  className="pointer-events-none absolute right-1.5 z-20 -translate-y-1/2 rounded bg-primary px-1 py-0.5 font-mono text-[10px] font-bold leading-none tabular-nums text-on-primary"
-                >
-                  {formatMinutes24h(nowMinutes)}
-                </div>
-              )}
+          {showNowLine && (
+            <span
+              style={{ top: `${Math.max(4, nowTopPx - 9)}px` }}
+              className="pointer-events-none absolute right-1 z-20 rounded bg-primary px-1 py-0.5 font-mono text-[9px] font-bold leading-none tabular-nums text-on-primary shadow-xs sm:right-1.5 sm:px-1.5 sm:text-[10px]"
+            >
+              {formatMinutes24h(nowMinutes)}
+            </span>
+          )}
+        </div>
+
+        {/* Single Day Interactive Column */}
+        <div
+          ref={columnRef}
+          onPointerDown={startSlotCreate}
+          className={cn(
+            'relative cursor-pointer sm:cursor-crosshair',
+            isToday ? 'bg-primary-tint/[0.08]' : 'bg-transparent'
+          )}
+        >
+          {/* Horizontal Hour & Half-Hour Lines */}
+          <div className="pointer-events-none absolute inset-0">
+            {hours.map((hour) => {
+              const topPx = (hour - startHour) * hourHeight;
+              return (
+                <React.Fragment key={hour}>
+                  <div
+                    style={{ top: `${topPx}px` }}
+                    className="absolute inset-x-0 border-t border-border-subtle"
+                  />
+                  {hourHeight >= 52 && (
+                    <div
+                      style={{ top: `${topPx + hourHeight / 2}px` }}
+                      className="absolute inset-x-0 border-t border-dashed border-border-subtle/55"
+                    />
+                  )}
+                </React.Fragment>
+              );
+            })}
           </div>
 
-          {/* Interactive Day Column */}
-          <div
-            className="relative"
-            style={{ height: `${totalHeight}px` }}
-            onPointerDown={startCreateDrag}
-            onClick={(event) => {
-              if (dragRef.current?.activated) return;
-              if (Date.now() - lastPointerUpRef.current < 250) return;
-              const rect = event.currentTarget.getBoundingClientRect();
-              const offsetY = event.clientY - rect.top;
-              const rawMin = visibleStartHour * 60 + (offsetY / HOUR_HEIGHT) * 60;
-              const snapped = Math.min(
-                1410,
-                Math.max(visibleStartHour * 60, snapMinutes(rawMin, 15))
-              );
-              onQuickAddSlot(date, snapped);
-            }}
-          >
-            {hours.map((h) => (
-              <div
-                key={h}
-                className="group relative border-b border-border-subtle"
-                style={{ height: `${HOUR_HEIGHT}px` }}
-              >
-                {HOUR_HEIGHT >= 44 && (
-                  <div className="pointer-events-none absolute inset-x-3 top-1/2 hidden -translate-y-1/2 items-center justify-center rounded border border-dashed border-border-hover/70 py-0.5 text-[11px] font-medium text-foreground-subtle group-hover:flex">
-                    <Plus className="mr-1 h-3 w-3" aria-hidden="true" />
-                    Click or drag to schedule
-                  </div>
-                )}
-              </div>
-            ))}
+          {/* Current-Time Indicator Line */}
+          {showNowLine && (
+            <div
+              style={{ top: `${nowTopPx}px` }}
+              className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+            >
+              <span className="-ml-1.5 h-2.5 w-2.5 rounded-full bg-primary shadow-xs" />
+              <div className="h-[2px] flex-1 bg-primary" />
+            </div>
+          )}
 
-            {/* Current Time Line */}
-            {isToday &&
-              nowMinutes >= visibleStartHour * 60 &&
-              nowMinutes <= 1440 && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
-                  style={{ top: `${toTopPx(nowMinutes)}px` }}
+          {/* Drag-to-Create Preview Ghost (Desktop) */}
+          {dragPreview && dragPreview.mode === 'create' && (
+            <div
+              style={{
+                top: `${Math.max(0, (dragPreview.startMinutes - startMinutesOffset) * pxPerMinute)}px`,
+                height: `${Math.max(20, (dragPreview.endMinutes - dragPreview.startMinutes) * pxPerMinute)}px`,
+              }}
+              className="pointer-events-none absolute inset-x-2 z-30 rounded-xl border-2 border-dashed border-primary bg-primary-tint/70 px-2.5 py-1 text-xs font-semibold text-on-primary-tint"
+            >
+              <div className="flex items-center gap-1.5 font-mono tabular-nums">
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {formatMinutes24h(dragPreview.startMinutes)}–
+                  {formatMinutes24h(dragPreview.endMinutes)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Move / Resize Live Drop Ghost */}
+          {dragPreview && dragPreview.mode !== 'create' && (
+            <div
+              style={{
+                top: `${Math.max(0, (dragPreview.startMinutes - startMinutesOffset) * pxPerMinute)}px`,
+                height: `${Math.max(20, (dragPreview.endMinutes - dragPreview.startMinutes) * pxPerMinute)}px`,
+              }}
+              className="pointer-events-none absolute inset-x-2 z-30 rounded-xl border-2 border-primary bg-primary-tint/80 px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-on-primary-tint shadow-[var(--shadow-tier-2)]"
+            >
+              {formatMinutes24h(dragPreview.startMinutes)}–
+              {formatMinutes24h(dragPreview.endMinutes)}
+            </div>
+          )}
+
+          {/* Empty State Overlay */}
+          {positionedBlocks.length === 0 && (
+            <div className="pointer-events-none absolute inset-x-4 top-10 z-10 flex justify-center">
+              <div className="pointer-events-auto flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border bg-surface-card/95 px-5 py-4 text-center shadow-[var(--shadow-tier-1)]">
+                <AntMascot
+                  mood="curious"
+                  app="flow"
+                  propVariant="timer"
+                  size={64}
+                  interactive
+                  ariaLabel=""
+                />
+                <p className="text-sm font-semibold text-foreground">
+                  No blocks scheduled for {formatFullDateLabel(date)}
+                </p>
+                <p className="text-xs text-foreground-muted">
+                  Tap any slot or add a block to plan this day.
+                </p>
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => onQuickAddSlot(date, 9 * 60, 10 * 60)}
+                  className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-hover"
                 >
-                  <span className="-ml-1 h-2.5 w-2.5 rounded-full bg-primary" />
-                  <span className="h-[1.5px] flex-1 bg-primary" />
-                </div>
-              )}
-
-            {/* Empty Day Guidance Overlay (non-blocking) */}
-            {dayBlocks.length === 0 && (
-              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
-                <div className="pointer-events-auto flex max-w-sm flex-col items-center rounded-xl border border-border bg-surface-card/95 px-6 py-6 text-center shadow-[var(--shadow-tier-2)] backdrop-blur-sm">
-                  <Clock className="h-7 w-7 text-foreground-subtle" aria-hidden="true" />
-                  <p className="mt-2.5 text-sm font-semibold text-foreground">
-                    No time blocks scheduled yet
-                  </p>
-                  <p className="mt-1 text-xs text-foreground-muted">
-                    Click or drag anywhere on the timeline, or add your first focus block below.
-                  </p>
-                  <Button
-                    size="sm"
-                    className="mt-3.5"
-                    leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onQuickAddSlot(date, 6 * 60 + 15);
-                    }}
-                  >
-                    Schedule first block
-                  </Button>
-                </div>
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Block 09:00 – 10:00
+                </button>
               </div>
-            )}
+            </div>
+          )}
 
-            {/* Side-by-Side Scheduled Blocks */}
-            {positioned.map(
-              ({ block, displayStart: baseStart, displayEnd: baseEnd, colIndex, colCount }) => {
-                const isBeingMoved =
-                  drag?.activated &&
-                  drag.mode === 'move' &&
-                  drag.block.id === block.id;
-                const isBeingResized =
-                  drag?.activated &&
-                  drag.mode === 'resize' &&
-                  drag.block.id === block.id;
+          {/* Positioned Proportional Day Blocks (Side-by-Side if Overlapping) */}
+          {positionedBlocks.map(({ block, displayStart, displayEnd, colIndex, colCount }) => {
+            const topPx = (displayStart - startMinutesOffset) * pxPerMinute;
+            const heightPx = Math.max(22, (displayEnd - displayStart) * pxPerMinute);
+            const isBeingDragged =
+              dragPreview?.blockId === block.id && dragPreview.mode !== 'create';
+            const supportsPomodoro = categorySupportsPomodoro(block.category);
+            const isUltraCompact = heightPx < 34;
+            const isCompact = heightPx >= 34 && heightPx < 58;
+            const isTall = heightPx >= 86;
+            const colWidthPct = 100 / colCount;
+            const leftPct = colIndex * colWidthPct;
 
-                const displayStart = baseStart;
-                const displayEnd = isBeingResized
-                  ? Math.max(displayStart + 15, drag.previewEnd)
-                  : baseEnd;
-                const top = toTopPx(displayStart);
-                const height = Math.max(18, toTopPx(displayEnd) - top);
-                const ultraCompact = height < 24;
-                const compact = height < 42;
-                const isSleep = block.category === 'sleep';
-                const isBuffer = block.category === 'buffer';
-                const canPomodoro = categorySupportsPomodoro(block.category);
-                const duration = displayEnd - displayStart;
-                const tgTime = getTelegramTriggerMinutes(block);
+            return (
+              <div
+                key={block.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`${block.title}, ${formatMinutes24h(block.startMinutes)} to ${formatMinutes24h(block.endMinutes)}`}
+                onPointerDown={(e) => startBlockMove(e, block)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onEditBlock(block);
+                  }
+                }}
+                style={{
+                  top: `${topPx + 1}px`,
+                  height: `${Math.max(20, heightPx - 2)}px`,
+                  left: `calc(${leftPct}% + 6px)`,
+                  width: `calc(${colWidthPct}% - 12px)`,
+                }}
+                className={cn(
+                  'group/blk absolute z-10 flex flex-col justify-between overflow-hidden rounded-[10px] border text-left transition-shadow select-none',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  CATEGORY_BLOCK_CLASSES[block.category],
+                  block.completed && 'opacity-55',
+                  isBeingDragged && 'opacity-35 ring-1 ring-primary',
+                  isUltraCompact ? 'px-2 py-0.5' : 'px-2.5 py-1.5 sm:px-3'
+                )}
+              >
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-start gap-2">
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={Boolean(block.completed)}
+                      aria-label={`Mark "${block.title}" complete`}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleBlockComplete(block.id);
+                      }}
+                      className={cn(
+                        'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
+                        block.completed
+                          ? 'border-success bg-success text-on-success'
+                          : 'border-current/40 bg-surface-card/75 text-transparent hover:border-primary'
+                      )}
+                    >
+                      <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />
+                    </button>
 
-                return (
-                  <div
-                    key={`${block.id}-${date}`}
-                    role="button"
-                    tabIndex={0}
-                    title={`${block.title} · ${formatMinutes12h(displayStart)}–${formatMinutes12h(displayEnd)}`}
-                    aria-label={`${block.title}, ${formatMinutes12h(block.startMinutes)} to ${formatMinutes12h(block.endMinutes)}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!onMoveBlock) {
-                        onEditBlock(block);
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onEditBlock(block);
-                      }
-                    }}
-                    onPointerDown={(e) => startBlockDrag(e, 'move', block)}
-                    style={{
-                      top: `${top + 1}px`,
-                      height: `${height - 2}px`,
-                      left: `calc(${(colIndex / colCount) * 100}% + 8px)`,
-                      width: `calc(${100 / colCount}% - 16px)`,
-                    }}
-                    className={cn(
-                      'group/blk absolute z-10 flex select-none items-start justify-between gap-2 overflow-hidden rounded-lg border text-left transition-colors',
-                      ultraCompact
-                        ? 'items-center px-2.5 py-0'
-                        : compact
-                          ? 'items-center px-3 py-1'
-                          : 'px-3.5 py-2',
-                      onMoveBlock
-                        ? 'cursor-grab active:cursor-grabbing'
-                        : 'cursor-pointer',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      CATEGORY_BLOCK_CLASSES[block.category],
-                      isBeingMoved && 'opacity-35',
-                      block.completed && 'opacity-60'
-                    )}
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                      {!isSleep && !isBuffer && !ultraCompact && (
-                        <button
-                          type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleBlockComplete(block.id);
-                          }}
-                          aria-label={
-                            block.completed
-                              ? `Mark "${block.title}" incomplete`
-                              : `Mark "${block.title}" complete`
-                          }
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
                           className={cn(
-                            'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors',
-                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            block.completed
-                              ? 'border-success bg-success text-on-success'
-                              : 'border-border-hover bg-surface-card text-transparent hover:border-primary hover:text-primary'
+                            'h-1.5 w-1.5 shrink-0 rounded-full',
+                            CATEGORY_DOT_CLASSES[block.category]
+                          )}
+                          aria-hidden="true"
+                        />
+                        <p
+                          className={cn(
+                            'min-w-0 truncate font-semibold leading-tight',
+                            isUltraCompact ? 'text-[11px]' : 'text-xs sm:text-sm',
+                            block.completed && 'line-through'
                           )}
                         >
-                          <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />
-                        </button>
-                      )}
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                          {block.title}
+                        </p>
+                        {block.priority && !isUltraCompact && (
                           <span
                             className={cn(
-                              'truncate font-semibold leading-tight',
-                              ultraCompact ? 'text-[11px]' : 'text-xs sm:text-sm',
-                              block.completed && 'line-through'
+                              'hidden shrink-0 rounded border px-1 font-mono text-[10px] font-bold sm:inline',
+                              PRIORITY_BADGE_CLASSES[block.priority]
                             )}
                           >
-                            {block.title}
+                            {block.priority}
                           </span>
-                          <span className="font-mono text-[11px] tabular-nums opacity-85">
-                            {formatMinutes12h(displayStart)}–{formatMinutes12h(displayEnd)}
+                        )}
+                      </div>
+
+                      {!isUltraCompact && (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] opacity-80">
+                          <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                            <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            {formatMinutes24h(block.startMinutes)}–
+                            {formatMinutes24h(block.endMinutes)}
                           </span>
-                          {!compact && (
-                            <>
-                              <span className="hidden font-mono text-[10px] tabular-nums opacity-70 sm:inline">
-                                ({formatDurationCompact(duration)})
-                              </span>
-                              <span
-                                className={cn(
-                                  'rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none',
-                                  CATEGORY_PILL_CLASSES[block.category]
-                                )}
-                              >
-                                {getCategoryLabel(block.category)}
-                              </span>
-                              {block.priority && (
-                                <span
-                                  className={cn(
-                                    'rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none',
-                                    PRIORITY_BADGE_CLASSES[block.priority]
-                                  )}
-                                >
-                                  {block.priority}
-                                </span>
-                              )}
-                              {block.locked && (
-                                <span className="inline-flex items-center gap-0.5 text-[10px] font-medium opacity-70">
-                                  <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                                  Fixed
-                                </span>
-                              )}
-                            </>
+                          <span className="hidden sm:inline">
+                            {getCategoryLabel(block.category)}
+                          </span>
+                          {!isCompact && block.pomodorosPlanned && block.pomodorosPlanned > 0 && (
+                            <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                              <Timer className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              {block.pomodorosPlanned}×25m
+                            </span>
+                          )}
+                          {!isCompact && block.recurrence !== 'none' && (
+                            <span className="hidden items-center gap-0.5 capitalize sm:inline-flex">
+                              <Repeat className="h-3 w-3" aria-hidden="true" />
+                              {block.recurrence}
+                            </span>
+                          )}
+                          {!isCompact && block.locked && (
+                            <Lock className="hidden h-3 w-3 sm:inline" aria-hidden="true" />
                           )}
                         </div>
+                      )}
 
-                        {height >= 72 && (block.notes || block.telegramReminder.enabled) && (
-                          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 truncate text-xs opacity-80">
-                            {block.notes && <span className="truncate">{block.notes}</span>}
-                            {block.telegramReminder.enabled && (
-                              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium tabular-nums text-primary">
-                                <Bell className="h-3 w-3" aria-hidden="true" />
-                                Telegram ping {formatMinutes12h(tgTime)}
-                              </span>
-                            )}
-                          </p>
-                        )}
-                      </div>
+                      {isTall && block.notes && (
+                        <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed opacity-80">
+                          {block.notes}
+                        </p>
+                      )}
                     </div>
-
-                    {!ultraCompact && (
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenReminder(block);
-                          }}
-                          aria-label={`Configure Telegram reminder for ${block.title}`}
-                          title={
-                            block.telegramReminder.enabled
-                              ? `Telegram reminder at ${formatMinutes12h(tgTime)}`
-                              : 'Enable Telegram reminder'
-                          }
-                          className={cn(
-                            'inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-background/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            block.telegramReminder.enabled
-                              ? 'text-primary'
-                              : 'text-foreground-subtle hover:text-foreground'
-                          )}
-                        >
-                          {block.telegramReminder.enabled ? (
-                            <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                        </button>
-                        {canPomodoro && (
-                          <Link
-                            href={buildPomodoroHandoffUrl({
-                              title: block.title,
-                              pomodoros: block.pomodorosPlanned ?? 2,
-                            })}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => e.stopPropagation()}
-                            aria-label={`Launch Pomodoro for ${block.title}`}
-                            title="Start in Pomodoro Studio"
-                            className="inline-flex h-6 items-center gap-1 rounded-md border border-primary-tint-border bg-background/80 px-2 text-[11px] font-semibold text-on-primary-tint transition-colors hover:border-primary hover:bg-primary-tint"
-                          >
-                            <Play className="h-3 w-3" aria-hidden="true" />
-                            <span className="hidden sm:inline">Focus</span>
-                          </Link>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Bottom Resize Handle */}
-                    {onResizeBlock && (
-                      <div
-                        aria-hidden="true"
-                        onPointerDown={(e) => startBlockDrag(e, 'resize', block)}
-                        className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize opacity-0 transition-opacity hover:bg-primary/40 group-hover/blk:opacity-100"
-                      />
-                    )}
                   </div>
-                );
-              }
-            )}
 
-            {/* Move Drag Ghost Preview */}
-            {drag?.activated && drag.mode === 'move' && (
-              <div
-                aria-hidden="true"
-                style={{
-                  top: `${toTopPx(drag.previewStart) + 1}px`,
-                  height: `${Math.max(18, toTopPx(drag.previewEnd) - toTopPx(drag.previewStart)) - 2}px`,
-                }}
-                className="pointer-events-none absolute inset-x-2 z-30 flex items-center justify-between rounded-lg border border-primary bg-primary-tint/90 px-3 py-1 text-on-primary-tint shadow-[var(--shadow-tier-2)]"
-              >
-                <span className="truncate text-xs font-bold">{drag.block.title}</span>
-                <span className="font-mono text-[11px] tabular-nums">
-                  {formatMinutes12h(drag.previewStart)}–{formatMinutes12h(drag.previewEnd)} (
-                  {formatDurationCompact(drag.previewEnd - drag.previewStart)})
-                </span>
-              </div>
-            )}
+                  {/* Quick Inline Actions: Pomodoro Launch + Telegram Reminder */}
+                  {!isUltraCompact && (
+                    <div
+                      className="flex shrink-0 items-center gap-1"
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      {supportsPomodoro && !block.completed && (
+                        <Link
+                          href={buildPomodoroHandoffUrl({
+                            title: block.title,
+                            pomodoros: block.pomodorosPlanned,
+                          })}
+                          onClick={(e) => e.stopPropagation()}
+                          title="Start in Pomodoro"
+                          aria-label={`Start Pomodoro for ${block.title}`}
+                          className="inline-flex h-6 items-center gap-1 rounded-md border border-current/25 bg-surface-card/85 px-1.5 text-[11px] font-semibold text-foreground transition-colors hover:border-primary hover:text-primary sm:px-2"
+                        >
+                          <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                          <span className="hidden sm:inline">Focus</span>
+                        </Link>
+                      )}
 
-            {/* Drag-to-Create Preview */}
-            {drag?.activated && drag.mode === 'create' && (
-              <div
-                aria-hidden="true"
-                style={{
-                  top: `${toTopPx(drag.previewStart) + 1}px`,
-                  height: `${Math.max(18, toTopPx(drag.previewEnd) - toTopPx(drag.previewStart)) - 2}px`,
-                }}
-                className="pointer-events-none absolute inset-x-2 z-30 flex items-center justify-between rounded-lg border-2 border-dashed border-primary bg-primary-tint/85 px-3 py-1 text-on-primary-tint shadow-[var(--shadow-tier-2)]"
-              >
-                <span className="truncate text-xs font-bold">New time block</span>
-                <span className="font-mono text-[11px] font-semibold tabular-nums">
-                  {formatMinutes12h(drag.previewStart)}–{formatMinutes12h(drag.previewEnd)} (
-                  {formatDurationCompact(drag.previewEnd - drag.previewStart)})
-                </span>
+                      <button
+                        type="button"
+                        aria-label={`Configure Telegram reminder for ${block.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenReminder(block);
+                        }}
+                        className={cn(
+                          'inline-flex h-6 items-center gap-1 rounded-md border px-1.5 font-mono text-[10px] font-semibold transition-colors',
+                          block.telegramReminder.enabled
+                            ? 'border-primary/40 bg-primary/15 text-primary'
+                            : 'border-transparent opacity-60 hover:border-border hover:bg-surface-card hover:opacity-100'
+                        )}
+                      >
+                        <Bell className="h-3 w-3" aria-hidden="true" />
+                        {block.telegramReminder.enabled && (
+                          <span className="hidden sm:inline">
+                            {block.telegramReminder.leadMinutes === 0
+                              ? '0m'
+                              : `-${block.telegramReminder.leadMinutes}m`}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom Resize Drag Handle (Desktop) */}
+                <div
+                  aria-hidden="true"
+                  onPointerDown={(e) => startBlockResize(e, block)}
+                  className="absolute inset-x-0 bottom-0 hidden h-2 cursor-ns-resize items-center justify-center opacity-0 transition-opacity group-hover/blk:opacity-100 sm:flex"
+                >
+                  <span className="h-0.5 w-10 rounded-full bg-current opacity-50" />
+                </div>
               </div>
-            )}
-          </div>
+            );
+          })}
         </div>
       </div>
     </div>
