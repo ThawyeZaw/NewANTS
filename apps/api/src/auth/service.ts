@@ -13,6 +13,7 @@ import {
   tutorProfiles,
   user,
   userStreaks,
+  verification,
 } from '@ants/db';
 import {
   parseRolesJson,
@@ -61,7 +62,7 @@ export class AuthServiceError extends Error {
   }
 }
 
-interface TrackPreset {
+export interface TrackPreset {
   role: UserRole;
   roles: UserRole[];
   headline: string;
@@ -70,7 +71,7 @@ interface TrackPreset {
   activeBoardId: CurriculumBoardId;
 }
 
-const TRACK_PRESETS: Record<AcademicTrackOption, TrackPreset> = {
+export const TRACK_PRESETS: Record<AcademicTrackOption, TrackPreset> = {
   igcse: {
     role: 'student',
     roles: ['student'],
@@ -105,7 +106,7 @@ const TRACK_PRESETS: Record<AcademicTrackOption, TrackPreset> = {
   },
 };
 
-function sanitizeUsernameFromEmail(email: string): string {
+export function sanitizeUsernameFromEmail(email: string): string {
   const localPart = (email.split('@')[0] ?? 'scholar').toLowerCase();
   const normalized = localPart
     .replace(/[^a-z0-9_]+/g, '_')
@@ -134,7 +135,7 @@ async function isUsernameTaken(
   return existingUser.length > 0 || existingProfile.length > 0;
 }
 
-async function resolveUniqueUsername(
+export async function resolveUniqueUsername(
   db: ReturnType<typeof createDb>,
   email: string,
   requestedUsername?: string
@@ -167,7 +168,7 @@ async function resolveUniqueUsername(
   return `${base.slice(0, 14)}_${generateEntityId('u').slice(-8)}`;
 }
 
-function mapUserDto(row: typeof user.$inferSelect): AuthUserDto {
+export function mapUserDto(row: typeof user.$inferSelect): AuthUserDto {
   const roles = parseRolesJson(row.roles, row.role);
   return {
     id: row.id,
@@ -459,7 +460,7 @@ export async function signUpWithEmail(
   };
 }
 
-async function loadOrProvisionProfileSummary(
+export async function loadOrProvisionProfileSummary(
   db: ReturnType<typeof createDb>,
   userRow: typeof user.$inferSelect
 ): Promise<AuthProfileSummaryDto> {
@@ -725,4 +726,91 @@ export async function signOutByToken(d1: D1Database, rawToken: string | null): P
   if (!rawToken) return;
   const db = createDb(d1);
   await db.delete(session).where(eq(session.token, rawToken));
+}
+
+/**
+ * Looks up minimal user identity by normalized email for password-reset dispatch.
+ */
+export async function findUserBasicByEmail(
+  d1: D1Database,
+  email: string
+): Promise<{ id: string; name: string; email: string } | null> {
+  const db = createDb(d1);
+  const rows = await db
+    .select({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+    })
+    .from(user)
+    .where(eq(user.email, email.trim().toLowerCase()))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/**
+ * Marks a user's email address as verified in D1.
+ */
+export async function markUserEmailVerified(d1: D1Database, userId: string): Promise<void> {
+  const db = createDb(d1);
+  await db
+    .update(user)
+    .set({
+      emailVerified: true,
+      updatedAt: new Date(),
+    })
+    .where(eq(user.id, userId));
+}
+
+/**
+ * Updates (or creates for OAuth-only accounts) the user's credential password,
+ * marks email as verified, revokes all active D1 sessions, and clears reset tokens.
+ */
+export async function resetUserPassword(
+  d1: D1Database,
+  options: { userId: string; newPassword: string }
+): Promise<void> {
+  const db = createDb(d1);
+  const nowDate = new Date();
+  const passwordHash = await hashPassword(options.newPassword);
+
+  const existingCreds = await db
+    .select({ id: account.id })
+    .from(account)
+    .where(and(eq(account.userId, options.userId), eq(account.providerId, 'credential')))
+    .limit(1);
+
+  const credAccount = existingCreds[0];
+  const accountMutation = credAccount
+    ? db
+        .update(account)
+        .set({
+          password: passwordHash,
+          updatedAt: nowDate,
+        })
+        .where(eq(account.id, credAccount.id))
+    : db.insert(account).values({
+        id: generateEntityId('acc'),
+        accountId: options.userId,
+        providerId: 'credential',
+        userId: options.userId,
+        password: passwordHash,
+        createdAt: nowDate,
+        updatedAt: nowDate,
+      });
+
+  await db.batch([
+    accountMutation,
+    db
+      .update(user)
+      .set({
+        emailVerified: true,
+        updatedAt: nowDate,
+      })
+      .where(eq(user.id, options.userId)),
+    db.delete(session).where(eq(session.userId, options.userId)),
+    db
+      .delete(verification)
+      .where(eq(verification.identifier, `pwd_reset:${options.userId}`)),
+  ]);
 }

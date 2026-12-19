@@ -10,15 +10,18 @@ import {
   DEFAULT_PROD_API_URL,
   buildCrossSubdomainAppUrl,
   buildCrossSubdomainLoginUrl,
+  buildGoogleOAuthStartUrl,
   computeRoleCapabilities,
   createAuthClient,
   evaluateRouteAccess,
   evaluateServerRouteAccess,
   fetchWithRetry,
+  formatOAuthErrorCode,
   getEcosystemRouteRequirement,
   getServerSession,
   resolveApiBaseUrl,
   resolveAppOrigin,
+  resolveCanonicalOAuthApiBaseUrl,
   resolvePostAuthRedirect,
   sanitizeRedirectTarget,
   useRole,
@@ -519,5 +522,107 @@ describe('@ants/auth-client — Roles, Access Matrix, Hooks & AuthGuard SSR [THA
     );
     await expect(pendingAbort).rejects.toThrow('Failed to fetch');
     expect(abortAttempts).toBe(1);
+  });
+
+  it('builds canonical Google OAuth start URLs and maps OAuth error codes cleanly', () => {
+    expect(
+      resolveCanonicalOAuthApiBaseUrl('same-origin', 'study.the-ants.org')
+    ).toBe('https://api.the-ants.org');
+    expect(
+      resolveCanonicalOAuthApiBaseUrl(undefined, 'ants-flow.thawyezaw.workers.dev')
+    ).toBe('https://ants-api.thawyezaw.workers.dev');
+    expect(
+      resolveCanonicalOAuthApiBaseUrl(undefined, 'localhost')
+    ).toBe('http://localhost:8787');
+
+    expect(
+      buildGoogleOAuthStartUrl({
+        app: 'flow',
+        redirectTo: '/timetable',
+        currentHostname: 'localhost',
+      })
+    ).toBe('http://localhost:8787/api/auth/oauth/google/start?app=flow&redirect=%2Ftimetable');
+
+    expect(
+      buildGoogleOAuthStartUrl({
+        app: 'study',
+        redirectTo: 'https://study.the-ants.org/curriculum',
+        apiBaseUrl: 'same-origin',
+        currentHostname: 'study.the-ants.org',
+      })
+    ).toBe(
+      'https://api.the-ants.org/api/auth/oauth/google/start?app=study&redirect=https%3A%2F%2Fstudy.the-ants.org%2Fcurriculum'
+    );
+
+    expect(formatOAuthErrorCode('oauth_not_configured')).toContain('not configured');
+    expect(formatOAuthErrorCode('access_denied')).toContain('cancelled');
+    expect(formatOAuthErrorCode('invalid_state')).toContain('expired');
+    expect(formatOAuthErrorCode('email_unverified')).toContain('verified');
+    expect(formatOAuthErrorCode(null)).toBeNull();
+  });
+
+  it('validates and sends forgot-password, reset-password, send-verification-email, and verify-email requests', async () => {
+    const requestedPaths: string[] = [];
+    const client = createAuthClient({
+      baseUrl: 'https://api.the-ants.org',
+      fetchImpl: async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        requestedPaths.push(url);
+        if (url.endsWith('/api/auth/forgot-password')) {
+          return new Response(
+            JSON.stringify({ ok: true, data: { sent: true, message: 'Sent reset link.' } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/api/auth/reset-password')) {
+          return new Response(JSON.stringify({ ok: true, data: { reset: true } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.endsWith('/api/auth/send-verification-email')) {
+          return new Response(
+            JSON.stringify({ ok: true, data: { alreadyVerified: false, sent: true } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/api/auth/verify-email')) {
+          return new Response(
+            JSON.stringify({ ok: true, data: { verified: true, email: 'thaw@the-ants.org' } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('{}', { status: 404 });
+      },
+    });
+
+    const badForgot = await client.requestPasswordReset({ email: 'not-an-email', app: 'study' });
+    expect(badForgot.ok).toBe(false);
+    expect(requestedPaths).toHaveLength(0);
+
+    const okForgot = await client.requestPasswordReset({ email: 'THAW@the-ants.org', app: 'flow' });
+    expect(okForgot.ok).toBe(true);
+
+    const badReset = await client.resetPassword({ token: 'short', password: '123' });
+    expect(badReset.ok).toBe(false);
+
+    const okReset = await client.resetPassword({
+      token: 'valid-token-at-least-16-chars',
+      password: 'NewStrongPassword123!',
+    });
+    expect(okReset.ok).toBe(true);
+
+    const okSendVerify = await client.sendVerificationEmail({ app: 'study' });
+    expect(okSendVerify.ok).toBe(true);
+    if (okSendVerify.ok) {
+      expect(okSendVerify.data.sent).toBe(true);
+    }
+
+    const okVerify = await client.verifyEmail({ token: 'valid-verify-token-16-plus' });
+    expect(okVerify.ok).toBe(true);
+    if (okVerify.ok) {
+      expect(okVerify.data.email).toBe('thaw@the-ants.org');
+    }
+    expect(requestedPaths).toHaveLength(4);
   });
 });

@@ -12,6 +12,8 @@ import {
 } from '@ants/ui';
 import {
   buildCrossSubdomainAppUrl,
+  buildGoogleOAuthStartUrl,
+  formatOAuthErrorCode,
   resolvePostAuthRedirect,
   useSession,
 } from '@ants/auth-client';
@@ -26,7 +28,8 @@ export function StudyAuthContainer({
   initialRedirectTo,
 }: StudyAuthContainerProps) {
   const router = useRouter();
-  const { status, user, profile, signInWithEmail, signUpWithEmail, signOut } = useSession();
+  const { status, user, profile, signInWithEmail, signUpWithEmail, signOut, requestPasswordReset } =
+    useSession();
 
   const [mode, setMode] = useState<AuthFormMode>(initialMode);
   const [rawRedirect, setRawRedirect] = useState<string | null>(initialRedirectTo ?? null);
@@ -54,6 +57,14 @@ export function StudyAuthContainer({
     const paramRedirect = params.get('redirect');
     if (paramRedirect) {
       setRawRedirect(paramRedirect);
+    }
+    const oauthErrorMessage = formatOAuthErrorCode(params.get('oauth_error'));
+    if (oauthErrorMessage) {
+      setError(oauthErrorMessage);
+      params.delete('oauth_error');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+      window.history.replaceState(null, '', nextUrl);
     }
   }, []);
 
@@ -125,6 +136,31 @@ export function StudyAuthContainer({
     }
   };
 
+  const handleSocialAuth = (provider: 'google' | 'github') => {
+    if (provider !== 'google') return;
+    setError(null);
+    setFieldErrors({});
+    setIsLoading(true);
+    const startUrl = buildGoogleOAuthStartUrl({
+      app: 'study',
+      redirectTo,
+    });
+    window.location.assign(startUrl);
+  };
+
+  const handleRequestPasswordReset = async (emailAddress: string) => {
+    setError(null);
+    setFieldErrors({});
+    const res = await requestPasswordReset({
+      email: emailAddress,
+      app: 'study',
+    });
+    if (!res.ok) {
+      setError(res.error.message);
+      throw new Error(res.error.message);
+    }
+  };
+
   const activeMockUser: MockUserProfile | null =
     status === 'authenticated' && user
       ? {
@@ -151,10 +187,12 @@ export function StudyAuthContainer({
       redirectTo={redirectTo}
       existingUsernames={[]}
       showDemoPersonas={false}
-      showSocialAuth={false}
-      showPasswordReset={false}
+      showSocialAuth={true}
+      showPasswordReset={true}
       useLocalUrls={useLocalUrls}
       onSubmit={(payload) => void handleSubmit(payload)}
+      onSocialAuth={handleSocialAuth}
+      onRequestPasswordReset={handleRequestPasswordReset}
       onContinueAuthenticated={() => navigateTarget(redirectTo)}
       onSignOut={() => void signOut()}
       onNavigate={navigateTarget}

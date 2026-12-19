@@ -14,7 +14,7 @@ export const BETA_APP_URLS: Record<EcosystemAppId, string> = {
   flow: 'https://ants-flow.thawyezaw.workers.dev',
 };
 
-const AUTH_LOOP_PATHS = new Set(['/login', '/signup']);
+const AUTH_LOOP_PATHS = new Set(['/login', '/signup', '/reset-password', '/verify-email']);
 
 const APP_ENV_KEYS: Record<EcosystemAppId, string> = {
   org: 'NEXT_PUBLIC_ORG_URL',
@@ -277,4 +277,73 @@ export function resolvePostAuthRedirect(options: ResolvePostAuthRedirectOptions)
     fallback: defaultTarget,
     allowTrustedOrigins: true,
   });
+}
+
+export interface BuildGoogleOAuthStartUrlOptions {
+  app: 'flow' | 'study';
+  redirectTo?: string | null;
+  apiBaseUrl?: string;
+  currentHostname?: string;
+}
+
+/**
+ * Resolves the canonical `@ants/api` origin for full-page OAuth redirects
+ * (`https://api.the-ants.org` in production even when `NEXT_PUBLIC_API_URL=same-origin`).
+ */
+export function resolveCanonicalOAuthApiBaseUrl(
+  explicitBaseUrl?: string,
+  runtimeHostname?: string
+): string {
+  if (explicitBaseUrl && explicitBaseUrl.trim().length > 0 && !isSameOriginApiToken(explicitBaseUrl)) {
+    return stripTrailingSlash(explicitBaseUrl.trim());
+  }
+
+  const envApiUrl = readPublicEnv('NEXT_PUBLIC_API_URL');
+  if (envApiUrl && !isSameOriginApiToken(envApiUrl)) {
+    return stripTrailingSlash(envApiUrl);
+  }
+
+  const host = resolveRuntimeHostname(runtimeHostname);
+  if (isProductionEcosystemHost(host)) {
+    return DEFAULT_PROD_API_URL;
+  }
+  if (isBetaWorkersDevHost(host)) {
+    return DEFAULT_BETA_API_URL;
+  }
+  return DEFAULT_LOCAL_API_URL;
+}
+
+/**
+ * Builds the canonical Google OAuth start URL on `@ants/api`.
+ */
+export function buildGoogleOAuthStartUrl(options: BuildGoogleOAuthStartUrlOptions): string {
+  const baseUrl = resolveCanonicalOAuthApiBaseUrl(options.apiBaseUrl, options.currentHostname);
+  const url = new URL('/api/auth/oauth/google/start', baseUrl);
+  url.searchParams.set('app', options.app);
+  if (options.redirectTo && options.redirectTo.trim().length > 0) {
+    url.searchParams.set('redirect', options.redirectTo.trim());
+  }
+  return url.toString();
+}
+
+/**
+ * Maps `oauth_error` query parameters returned by `@ants/api` into user-friendly copy.
+ */
+export function formatOAuthErrorCode(code: string | null | undefined): string | null {
+  const normalized = code?.trim().toLowerCase();
+  if (!normalized) return null;
+  switch (normalized) {
+    case 'oauth_not_configured':
+      return 'Google sign-in is not configured on this server yet. Please sign in with email and password.';
+    case 'access_denied':
+      return 'Google sign-in was cancelled. You can try again or use email and password.';
+    case 'invalid_state':
+      return 'Your Google sign-in session expired or could not be verified. Please try again.';
+    case 'email_unverified':
+      return 'Your Google account email must be verified before signing in.';
+    case 'token_exchange_failed':
+    case 'oauth_failed':
+    default:
+      return 'Google sign-in could not be completed. Please try again or sign in with email.';
+  }
 }

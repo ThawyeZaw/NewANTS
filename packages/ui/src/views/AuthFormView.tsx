@@ -91,6 +91,8 @@ export interface AuthFormViewProps {
   onSubmit?: (payload: AuthFormSubmitPayload) => void;
   /** Callback when an OAuth provider button is clicked */
   onSocialAuth?: (provider: 'google' | 'github') => void;
+  /** Optional callback when a user requests a password reset email */
+  onRequestPasswordReset?: (email: string) => Promise<void> | void;
   /** Callback when a 1-click Demo Persona pill is clicked */
   onDemoPersonaSelect?: (username: string) => void;
   /** Existing usernames for unique handle generation */
@@ -164,6 +166,7 @@ export function AuthFormView({
   app = 'study',
   onSubmit,
   onSocialAuth,
+  onRequestPasswordReset,
   onDemoPersonaSelect,
   existingUsernames,
   demoPersonas = DEFAULT_AUTH_DEMO_PERSONAS,
@@ -252,7 +255,7 @@ export function AuthFormView({
     setSubmittedNotice('Signed in with Google.');
   };
 
-  const handleSendPasswordReset = () => {
+  const handleSendPasswordReset = async () => {
     const target = email.trim();
     const check = validateAuthEmail(target);
     if (!check.valid) {
@@ -263,6 +266,15 @@ export function AuthFormView({
       return;
     }
     setLocalFieldErrors({});
+    if (onRequestPasswordReset) {
+      try {
+        await onRequestPasswordReset(check.normalized);
+        setResetEmailSent(check.normalized);
+      } catch {
+        setResetEmailSent(null);
+      }
+      return;
+    }
     setResetEmailSent(check.normalized);
   };
 
@@ -558,7 +570,7 @@ export function AuthFormView({
                       variant="secondary"
                       size="sm"
                       tabIndex={resetPanelOpen ? undefined : -1}
-                      onClick={handleSendPasswordReset}
+                      onClick={() => void handleSendPasswordReset()}
                     >
                       Send Reset Link
                     </Button>

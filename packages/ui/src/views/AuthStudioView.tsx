@@ -66,6 +66,8 @@ export interface AuthStudioViewProps {
   onSubmit?: (payload: AuthFormSubmitPayload) => void;
   /** OAuth provider click handler */
   onSocialAuth?: (provider: 'google' | 'github') => void;
+  /** Optional password reset request handler */
+  onRequestPasswordReset?: (email: string) => Promise<void> | void;
   /** 1-click Demo Persona selection handler */
   onDemoPersonaSelect?: (username: string) => void;
   /** Continue to workspace when already authenticated */
@@ -104,6 +106,7 @@ export function AuthStudioView({
   useLocalUrls,
   onSubmit,
   onSocialAuth,
+  onRequestPasswordReset,
   onDemoPersonaSelect,
   onContinueAuthenticated,
   onSignOut,
@@ -313,6 +316,7 @@ export function AuthStudioView({
               onModeChange={onModeChange}
               onSubmit={onSubmit}
               onSocialAuth={onSocialAuth}
+              onRequestPasswordReset={onRequestPasswordReset}
               onDemoPersonaSelect={onDemoPersonaSelect}
               existingUsernames={existingUsernames}
               demoPersonas={demoPersonas}

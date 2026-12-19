@@ -2,7 +2,17 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { createDb, eq, verification } from '@ants/db';
 
 export interface AuthRateLimitOptions {
-  action: 'sign_in' | 'sign_in_ip' | 'sign_up';
+  action:
+    | 'sign_in'
+    | 'sign_in_ip'
+    | 'sign_up'
+    | 'oauth_google_start'
+    | 'oauth_google_callback'
+    | 'email_verify_send'
+    | 'email_verify_confirm'
+    | 'password_reset'
+    | 'password_reset_ip'
+    | 'password_reset_confirm';
   key: string;
   maxAttempts: number;
   windowSeconds: number;
